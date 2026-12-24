@@ -126,3 +126,71 @@ def test_search_bounds_and_input_validation():
     with pytest.raises(InvalidSearchValue, match="exceeds 16 KiB"):
         update_metadata(conn, BUCKET, KEY, MetadataRequest(metadata={"notes": "x" * 17_000}))
     conn.close()
+
+
+def test_search_ranks_exact_prefix_and_substring_matches_with_filters():
+    conn = init_db(":memory:", search_enabled=True)
+    ranked = (
+        "audio/youtube/whoosh.wav",
+        "audio/youtube/ambience.wav",
+        "audio/youtube/take.wav",
+        "audio/youtubesfx/whooshes.wav",
+        "audio/preyoutubesfx/superwhoosh.wav",
+    )
+    for key in (*ranked, "audio/other/whoosh.wav", "audio/youtube/creak.wav"):
+        upsert_object(conn, BUCKET, key, "audio/wav", 12, "etag", 0)
+    upsert_object(conn, "private", ranked[0], "audio/wav", 12, "etag", 0)
+    assert update_metadata(
+        conn, BUCKET, ranked[1], MetadataRequest(metadata={"description": "whoosh"})
+    )
+    assert update_metadata(conn, BUCKET, ranked[2], MetadataRequest(metadata={"encoder": "whoosh"}))
+    with conn:
+        conn.executemany(
+            "UPDATE objects SET file_properties = ? WHERE bucket=? AND key=?",
+            (
+                ('{"duration_seconds":0.5}', BUCKET, ranked[3]),
+                ('{"duration_seconds":2}', BUCKET, ranked[4]),
+            ),
+        )
+    request = SearchRequest(query="youtube whoosh", limit=3)
+    first = search_objects(conn, BUCKET, request)
+    assert [row["key"] for row in first["objects"]] == list(ranked[:3])
+    second = search_objects(
+        conn, BUCKET, request.model_copy(update={"offset": first["next_offset"]})
+    )
+    assert [row["key"] for row in second["objects"]] == list(ranked[3:])
+    assert second["next_offset"] is None
+
+    filtered = search_objects(
+        conn,
+        BUCKET,
+        SearchRequest(query="tube oosh", prefix="audio/youtubesfx/", max_duration_seconds=1),
+    )
+    assert [row["key"] for row in filtered["objects"]] == [ranked[3]]
+    assert search_objects(conn, BUCKET, SearchRequest(query="tube oh"))["count"] == 0
+    assert update_metadata(conn, BUCKET, ranked[4], MetadataRequest(metadata={"notes": "fx"}))
+    mixed = search_objects(conn, BUCKET, SearchRequest(query="tube fx"))
+    assert [row["key"] for row in mixed["objects"]] == [ranked[4]]
+    delete_object_meta(conn, BUCKET, ranked[4])
+    assert search_objects(conn, BUCKET, SearchRequest(query="tube fx"))["objects"] == []
+    conn.close()
+
+
+def test_search_upgrades_the_existing_word_only_index(tmp_path):
+    database = str(tmp_path / "objects.db")
+    conn = init_db(database)
+    upsert_object(conn, BUCKET, KEY, "audio/wav", 12, "etag", 0)
+    assert update_metadata(conn, BUCKET, KEY, MetadataRequest(metadata={"title": "Hardswitch"}))
+    conn.execute("CREATE VIRTUAL TABLE object_search USING fts5(key,content_type,search_metadata)")
+    conn.execute("INSERT INTO object_search VALUES ('stale.wav','audio/wav','oldindex')")
+    conn.commit()
+    conn.close()
+
+    for _ in range(2):
+        conn = init_db(database, search_enabled=True)
+        assert search_objects(conn, BUCKET, SearchRequest(query="oldindex"))["count"] == 0
+        [result] = search_objects(conn, BUCKET, SearchRequest(query="switch"))["objects"]
+        assert result["key"] == KEY
+        assert result["metadata"] == {"title": "Hardswitch"}
+        assert search_objects(conn, BUCKET, SearchRequest(query="tam"))["count"] == 1
+        conn.close()

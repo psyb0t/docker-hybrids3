@@ -21,7 +21,7 @@ The hybrids3 MCP tools become available to your agent: `upload_object`,
 `object_info`, and `presign_url`: put/get/list/delete files and generate
 presigned GET/PUT URLs against configured buckets.
 
-If the server enables object search, `search_objects` finds objects by path, MIME type, extension and metadata. When the server extracts file metadata, results can include duration and other file properties. Use `min_duration_seconds` or `max_duration_seconds` in the search options to filter media by length. `set_object_metadata` replaces an object's custom JSON.
+If the server enables object search, `search_objects` finds whole-word and partial matches in paths, MIME types and metadata. Use `options.prefix` to restrict results to a directory. When the server extracts file metadata, use `min_duration_seconds` or `max_duration_seconds` to filter media by length. `set_object_metadata` replaces an object's custom JSON.
 
 ## Configuration
 

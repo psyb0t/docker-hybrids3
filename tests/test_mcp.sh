@@ -45,7 +45,7 @@ test_mcp_object_search() {
                 **target, 'metadata': {'description': 'spare drum'},
             })
             assert written.data['ok']
-            query = {'bucket': target['bucket'], 'options': {'query': 'spare drum'}}
+            query = {'bucket': target['bucket'], 'options': {'query': 'pare dru'}}
             denied = await client.call_tool('search_objects', {**query, 'auth_key': 'pub-key'})
             assert 'error' in denied.data
             found = await client.call_tool('search_objects', {**query, 'auth_key': 'priv-key'})

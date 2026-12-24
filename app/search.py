@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from search_index import init_search_index
+
 SEARCH_BODY_LIMIT = 32 * 1024
 DEFAULT_SEARCH_LIMIT = 20
 MAX_SEARCH_LIMIT = 50
@@ -19,6 +21,8 @@ MAX_EXTENSION_FILTER = 32
 MAX_METADATA_FILTERS = 16
 _MAX_METADATA_BYTES = 16 * 1024
 _MAX_QUERY_TERMS = 32
+_MIN_PARTIAL_TERM_LENGTH = 3
+_RANK_FUNCTION = "bm25(8.0, 3.0, 5.0, 1.0, 0.5)"
 _WORD = re.compile(r"[^\W_]+")
 
 
@@ -63,76 +67,11 @@ def _file_type(content_type: str | None) -> str:
 
 
 def init_search(conn: sqlite3.Connection, enabled: bool) -> None:
-    if not enabled:
-        with conn:
-            conn.execute("BEGIN")
-            conn.execute("DROP TRIGGER IF EXISTS object_search_insert")
-            conn.execute("DROP TRIGGER IF EXISTS object_search_update")
-            conn.execute("DROP TRIGGER IF EXISTS object_search_delete")
-            conn.execute("DROP TABLE IF EXISTS object_search")
-            conn.execute("DROP TABLE IF EXISTS object_search_ids")
-        return
-
-    conn.create_function("object_mime_type", 1, _mime_type, deterministic=True)
-    conn.create_function("object_file_type", 1, _file_type, deterministic=True)
-    conn.create_function("object_extension", 1, _file_extension, deterministic=True)
-    with conn:
-        conn.execute("BEGIN")
-        existing = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'object_search'"
-        ).fetchone()
-        # An explicit integer primary key survives VACUUM on the object database.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS object_search_ids (
-                id INTEGER PRIMARY KEY,
-                bucket TEXT NOT NULL,
-                key TEXT NOT NULL,
-                UNIQUE (bucket, key)
-            )
-        """)
-        conn.execute("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS object_search
-            USING fts5(key, content_type, search_metadata, tokenize='unicode61')
-        """)
-        conn.execute("""
-            CREATE TRIGGER IF NOT EXISTS object_search_insert AFTER INSERT ON objects BEGIN
-                INSERT INTO object_search_ids(bucket, key) VALUES (new.bucket, new.key);
-                INSERT INTO object_search(rowid, key, content_type, search_metadata)
-                VALUES (
-                    last_insert_rowid(), new.key, new.content_type,
-                    new.search_metadata || ' ' || coalesce(new.embedded_metadata, '')
-                );
-            END
-        """)
-        conn.execute("""
-            CREATE TRIGGER IF NOT EXISTS object_search_update AFTER UPDATE ON objects BEGIN
-                UPDATE object_search
-                SET content_type = new.content_type,
-                    search_metadata = new.search_metadata || ' ' ||
-                                      coalesce(new.embedded_metadata, '')
-                WHERE rowid = (
-                    SELECT id FROM object_search_ids WHERE bucket = new.bucket AND key = new.key
-                );
-            END
-        """)
-        conn.execute("""
-            CREATE TRIGGER IF NOT EXISTS object_search_delete AFTER DELETE ON objects BEGIN
-                DELETE FROM object_search WHERE rowid = (
-                    SELECT id FROM object_search_ids WHERE bucket = old.bucket AND key = old.key
-                );
-                DELETE FROM object_search_ids WHERE bucket = old.bucket AND key = old.key;
-            END
-        """)
-        if existing is None:
-            conn.execute("""
-                INSERT INTO object_search_ids(bucket, key) SELECT bucket, key FROM objects
-            """)
-            conn.execute("""
-                INSERT INTO object_search(rowid, key, content_type, search_metadata)
-                SELECT ids.id, o.key, o.content_type,
-                       o.search_metadata || ' ' || coalesce(o.embedded_metadata, '')
-                FROM objects AS o JOIN object_search_ids AS ids USING (bucket, key)
-            """)
+    if enabled:
+        conn.create_function("object_mime_type", 1, _mime_type, deterministic=True)
+        conn.create_function("object_file_type", 1, _file_type, deterministic=True)
+        conn.create_function("object_extension", 1, _file_extension, deterministic=True)
+    init_search_index(conn, enabled)
 
 
 def _metadata_json(metadata: dict[str, Any]) -> str:
@@ -169,6 +108,25 @@ def update_metadata(
     return row.rowcount != 0
 
 
+def _search_expressions(query: str) -> dict[str, str | None]:
+    words = _WORD.findall(query)
+    if len(words) > _MAX_QUERY_TERMS or (query.strip() and not words):
+        raise InvalidSearchValue("Search requires between 1 and 32 words, or an empty query")
+
+    terms = list(dict.fromkeys(words))
+    exact = [f'"{word}"' for word in terms]
+    partial_terms = [f'"{word}"' for word in terms if len(word) >= _MIN_PARTIAL_TERM_LENGTH]
+    short_terms = [f'"{word}"' for word in terms if len(word) < _MIN_PARTIAL_TERM_LENGTH]
+    # Build FTS syntax ourselves so caller input cannot introduce operators.
+    prefix = [f"{term}*" for term in partial_terms] + short_terms
+    return {
+        "exact_match": " AND ".join(exact) or None,
+        "prefix_match": " AND ".join(prefix) if partial_terms else None,
+        "substring_match": " AND ".join(partial_terms) or None,
+        "short_match": " AND ".join(short_terms) or None,
+    }
+
+
 def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest) -> dict[str, Any]:
     if (
         request.min_duration_seconds is not None
@@ -176,22 +134,47 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
         and request.min_duration_seconds > request.max_duration_seconds
     ):
         raise InvalidSearchValue("Minimum duration must be at most the maximum duration")
-    words = _WORD.findall(request.query)
-    if len(words) > _MAX_QUERY_TERMS or (request.query.strip() and not words):
-        raise InvalidSearchValue("Search requires between 1 and 32 words, or an empty query")
-    # Pass quoted terms instead of accepting caller-supplied FTS operators.
-    match = " AND ".join(f'"{word}"' for word in words) or None
+    # Drive each branch from the FTS hits so SQLite never runs MATCH once per object.
     rows = conn.execute(
         """
-        WITH matches AS (
-            SELECT ids.key, object_search.rank AS relevance
-            FROM object_search JOIN object_search_ids AS ids ON ids.id = object_search.rowid
-            WHERE :match IS NOT NULL AND object_search MATCH coalesce(:match, '""')
+        WITH candidates AS (
+            SELECT ids.key, 0 AS tier, object_search.rank AS relevance
+            FROM object_search CROSS JOIN object_search_ids AS ids ON ids.id = object_search.rowid
+            WHERE :exact_match IS NOT NULL
+              AND object_search MATCH coalesce(:exact_match, '""')
+              AND object_search.rank MATCH :rank_function
               AND ids.bucket = :bucket
             UNION ALL
-            SELECT key, 0
-            FROM objects
-            WHERE :match IS NULL AND bucket = :bucket
+            SELECT ids.key, 1, object_search.rank
+            FROM object_search CROSS JOIN object_search_ids AS ids ON ids.id = object_search.rowid
+            WHERE :prefix_match IS NOT NULL
+              AND object_search MATCH coalesce(:prefix_match, '""')
+              AND object_search.rank MATCH :rank_function
+              AND ids.bucket = :bucket
+            UNION ALL
+            SELECT ids.key, 2, object_search_substrings.rank
+            FROM object_search_substrings
+            CROSS JOIN object_search_ids AS ids ON ids.id = object_search_substrings.rowid
+            WHERE :substring_match IS NOT NULL
+              AND object_search_substrings MATCH coalesce(:substring_match, '""')
+              AND object_search_substrings.rank MATCH :rank_function
+              AND ids.bucket = :bucket
+              AND (:short_match IS NULL OR ids.id IN (
+                  SELECT rowid FROM object_search
+                  WHERE object_search MATCH coalesce(:short_match, '""')
+              ))
+        ), ranked AS (
+            SELECT key, tier, relevance, row_number() OVER (
+                PARTITION BY key ORDER BY tier, relevance
+            ) AS priority
+            FROM candidates
+            WHERE substr(key, 1, length(:prefix)) = :prefix
+        ), matches AS (
+            SELECT key, tier, relevance FROM ranked WHERE priority = 1
+            UNION ALL
+            SELECT key, 0, 0 FROM objects
+            WHERE :exact_match IS NULL AND bucket = :bucket
+              AND substr(key, 1, length(:prefix)) = :prefix
         )
         SELECT o.key, o.content_type, o.size, o.etag, o.uploaded_at, o.expires_at,
                o.search_metadata, o.embedded_metadata, o.file_properties,
@@ -200,7 +183,6 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
         FROM matches JOIN objects AS o ON o.bucket = :bucket AND o.key = matches.key
         WHERE o.bucket = :bucket
           AND (o.expires_at IS NULL OR o.expires_at >= :now)
-          AND substr(o.key, 1, length(:prefix)) = :prefix
           AND (:content_type = '' OR object_mime_type(o.content_type) = :content_type)
           AND (:file_type = '' OR object_file_type(o.content_type) = :file_type)
           AND (:extension = '' OR object_extension(o.key) = :extension)
@@ -224,11 +206,12 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
                     AND stored.value IS wanted.value
               )
           )
-        ORDER BY matches.relevance, o.key
+        ORDER BY matches.tier, matches.relevance, o.key
         LIMIT :limit OFFSET :offset
         """,
         {
-            "match": match,
+            **_search_expressions(request.query),
+            "rank_function": _RANK_FUNCTION,
             "bucket": bucket,
             "now": datetime.now(timezone.utc).isoformat(),
             "prefix": request.prefix,

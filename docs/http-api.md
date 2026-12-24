@@ -136,7 +136,7 @@ curl http://localhost:8080/search/uploads \
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `query` | `""` | Up to 512 characters and 32 words. Every word must occur in the key, MIME type, custom metadata or embedded tags. Matching ignores case and Latin accents. Tokens are literal terms |
+| `query` | `""` | Up to 512 characters and 32 terms. Every term must match in the key, MIME type, custom metadata or embedded tags |
 | `prefix` | `""` | Exact case-sensitive key prefix, up to 1024 characters |
 | `content_type` | `""` | MIME type without parameters, for example `audio/wav` |
 | `file_type` | `""` | Top-level MIME type, for example `audio`, `image` or `application` |
@@ -148,7 +148,11 @@ curl http://localhost:8080/search/uploads \
 | `limit` | `20` | Page size from 1 to 50 |
 | `offset` | `0` | Starting position from 0 to 10,000 |
 
-Omit `query` to browse with filters only. The response has `bucket`, `count` for the current page, `objects` and `next_offset` (an integer or `null`). Results are ordered by relevance and then key, or by key for filter-only requests. Each object has its key, content type, size, ETag, upload and expiry times, file type, extension and custom metadata. Expired objects are hidden.
+Search ranks whole-word matches first, word-prefix matches next, and substring matches last. Within each group, filenames and descriptive fields such as titles, descriptions and keywords count more than technical tags. Punctuation separates terms. Terms shorter than three characters require whole-word matches. Matching ignores case. Whole-word and word-prefix matching also ignore Latin accents.
+
+For example, `youtube whoosh` can find `youtubesfx/Fast Whoosh.mp3` and `tube oosh` can find it through substring matches. Use `prefix: "audio/sfx/youtubesfx/"` to restrict the results to that directory. The path prefix, metadata and duration filters apply to every result.
+
+Omit `query` to browse with filters only. The response has `bucket`, `count` for the current page, `objects` and `next_offset` (an integer or `null`). The object key breaks relevance ties and sets the order for filter-only requests. Each object has its key, content type, size, ETag, upload and expiry times, file type, extension and custom metadata. Expired objects are hidden.
 
 ### Replacing searchable metadata
 

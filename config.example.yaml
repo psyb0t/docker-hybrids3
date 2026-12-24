@@ -16,7 +16,7 @@ cleanup_interval: 1m
 # How often to scan all bucket directories for missed filesystem events.
 reconcile_interval: 1h
 
-# Index existing and new object keys, MIME types and custom JSON metadata with SQLite FTS5.
+# Index object keys, MIME types and metadata for word, prefix and substring search.
 search_enabled: false
 # Read embedded tags and file properties in the background. Results follow bucket read access.
 search_extract_metadata: false

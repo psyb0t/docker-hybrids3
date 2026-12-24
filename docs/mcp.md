@@ -120,7 +120,7 @@ Returns `ok`, `bucket`, `count` and `objects`, a list of `{"key", "size", "conte
 | `options` | omitted | JSON object with the [HTTP search fields](http-api.md#searching-objects). Omit to browse the first page |
 | `auth_key` | `""` | Bucket or master key for a private bucket |
 
-Returns `ok`, `bucket`, `count`, `objects` and `next_offset`.
+Returns `ok`, `bucket`, `count`, `objects` and `next_offset`. Uses the same whole-word, word-prefix and substring ranking as HTTP search.
 
 ```json
 {

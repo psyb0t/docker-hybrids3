@@ -1,6 +1,6 @@
 [project]
 name = "hybrids3"
-version = "0.5.0"
+version = "0.6.0"
 description = "Lightweight object storage that speaks S3, plain HTTP, and MCP."
 requires-python = ">=3.12,<3.13"
 dependencies = [

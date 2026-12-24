@@ -20,7 +20,8 @@ All application code is in `app/`, flat modules imported by bare name (`from con
 - `auth.py`: Bearer token checks against the bucket key or master key with `hmac.compare_digest`, and SigV4 header or presigned URL checks that look the bucket up by `public_key`.
 - `sigv4.py`: SigV4 parsing, verification and presigned URL generation. Verification uses `_effective_path`, the path the client signed, including `path_prefix`.
 - `mcp_server.py` defines the FastMCP tools. Each tool takes an `auth_key` and repeats the HTTP auth rules. `mask_error_details=True` hides exceptions.
-- `search.py` manages the optional SQLite search index, shared HTTP and MCP request validation, and custom metadata.
+- `search.py` validates HTTP and MCP search requests, ranks results and writes custom metadata.
+- `search_index.py` builds the optional SQLite word and trigram indexes and keeps them synchronized with the object catalog.
 - `embedded_metadata.py` reads tags and numeric file properties when extraction is enabled and saves them only if the object version still matches.
 - `lock.py`: `LockManager`, an async read-write lock per `(bucket, key)` with acquire timeout, hold timeout and a waiter cap. Raises `LockTimeout`, `LockHoldTimeout` or `LockOverloaded`, which callers turn into `503`.
 - `storage.py`: `_safe_path` (resolve plus `relative_to` against the bucket root), writes, reads, deletes with empty parent pruning, and filesystem inspection.

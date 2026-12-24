@@ -12,7 +12,7 @@ test_http_object_search() {
         -H 'Authorization: Bearer pub-key' -d '{"metadata":{"notes":"rolling storm","rating":4}}' \
         || return 1
     result=$(curl -fsS "$BASE/search/public-bucket" \
-        -d '{"query":"rolling storm","prefix":"audio/","extension":"wav","metadata_filters":{"rating":4}}') \
+        -d '{"query":"olling stor","prefix":"audio/","extension":"wav","metadata_filters":{"rating":4}}') \
         || return 1
     assert_eq "$(json_get "['objects'][0]['key']" <<< "$result")" "$path" "S3 upload searchable" \
         || return 1

@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v0.6.0], 2026-12-24
+
+- Rank whole-word, word-prefix and substring matches in HTTP and MCP search. Give filenames and descriptive metadata more weight than technical tags. Existing search indexes rebuild from the object catalog at startup.
+
 ## [v0.5.0], 2026-12-24
 
 - Catalog files copied directly into configured bucket directories. Earlier versions deleted files missing from the catalog. HybridS3 now watches for additions, replacements and deletions, and scans at startup and every `reconcile_interval` (one hour by default) to catch missed events. Files copied into a public bucket become public.

@@ -22,7 +22,8 @@ All code is in [`app/`](https://github.com/psyb0t/docker-hybrids3/tree/main/app)
 | `lock.py` | Per-object async read-write locks with timeouts and a queue limit |
 | `storage.py` | Safe path resolution, atomic writes, reads, deletes and the on-disk listing |
 | `db.py` | The SQLite `objects` table |
-| `search.py` | Search validation, custom metadata and the optional full-text index |
+| `search.py` | Search validation, ranking and custom metadata |
+| `search_index.py` | Builds and maintains the optional word and trigram indexes |
 | `embedded_metadata.py` | Optional background reader for embedded file tags |
 | `scheduler.py` | Expiry, the filesystem watcher and bucket reconciliation |
 | `mimetype.py` | libmagic detection with an extension fallback |

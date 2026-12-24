@@ -5,7 +5,7 @@ description: "Connect AI agents to hybrids3 over MCP Streamable HTTP at /mcp/: c
 
 # MCP server
 
-hybrids3 runs a [Model Context Protocol](https://modelcontextprotocol.io/) server at `/mcp/` on the same port as everything else, using the Streamable HTTP transport. An agent gets seven typed tools for uploading, downloading, listing and deleting objects and for creating presigned URLs. The tools are defined in [`app/mcp_server.py`](https://github.com/psyb0t/docker-hybrids3/blob/main/app/mcp_server.py) with [FastMCP](https://gofastmcp.com/).
+hybrids3 runs a [Model Context Protocol](https://modelcontextprotocol.io/) server at `/mcp/` on the same port as everything else, using the Streamable HTTP transport. Agents can upload, download, list, search and delete objects, set searchable metadata and create presigned URLs. The tools are defined in [`app/mcp_server.py`](https://github.com/psyb0t/docker-hybrids3/blob/main/app/mcp_server.py) with [FastMCP](https://gofastmcp.com/).
 
 ## Connecting
 
@@ -50,7 +50,7 @@ When `path_prefix` is set, this check does not run, because the middleware looks
 
 ### Per-tool `auth_key`
 
-Every tool that touches a bucket takes an `auth_key` argument: the bucket's private `key` or the master key. Reads on a public bucket (`download_object`, `list_objects`, `object_info`) accept an empty `auth_key`. Uploads, deletes, presigning and anything on a private bucket require it.
+Every tool that touches a bucket takes an `auth_key` argument for the bucket's private `key` or the master key. Reads on a public bucket (`download_object`, `list_objects`, `object_info`, `search_objects`) accept an empty `auth_key`. Uploads, metadata writes, deletes, presigning and anything on a private bucket require it.
 
 ```text
 download_object(bucket="uploads", key="file.txt")
@@ -111,6 +111,38 @@ Returns `{"ok": true}`, also when the object did not exist. Deletion cannot be u
 | `max_keys` | `100` | Clamped to 1 to 1000 |
 
 Returns `ok`, `bucket`, `count` and `objects`, a list of `{"key", "size", "content_type"}` sorted by key.
+
+### search_objects
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `bucket` | required | Bucket to search |
+| `options` | omitted | JSON object with the [HTTP search fields](http-api.md#searching-objects). Omit to browse the first page |
+| `auth_key` | `""` | Bucket or master key for a private bucket |
+
+Returns `ok`, `bucket`, `count`, `objects` and `next_offset`.
+
+```json
+{
+  "bucket": "uploads",
+  "options": {
+    "query": "metal impact",
+    "prefix": "audio/sfx/",
+    "file_type": "audio"
+  }
+}
+```
+
+### set_object_metadata
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `bucket` | required | Bucket that holds the object |
+| `key` | required | Object key |
+| `metadata` | required | Full [searchable JSON metadata](http-api.md#replacing-searchable-metadata) document, capped at 16 KiB. An empty object clears it |
+| `auth_key` | required | Bucket or master key |
+
+Returns `{"ok":true}` on success. Both search tools require [`search_enabled: true`](configuration.md#top-level-settings).
 
 ### list_buckets
 

@@ -12,6 +12,7 @@ hybrids3 is meant to sit on a private network or behind a TLS proxy, holding fil
 - Replace every key from `config.example.yaml`. They are published.
 - Bind the port to `127.0.0.1` or keep it on an internal Docker network, and put a TLS proxy in front for remote clients. hybrids3 itself speaks plain HTTP, so keys in Bearer headers and MCP `auth_key` arguments travel in the clear without TLS.
 - Treat every `public: true` bucket as readable by the whole network.
+- If embedded metadata extraction is enabled, search exposes file tags to anyone with read access to that bucket. Tags can include GPS coordinates, author names and device identifiers.
 - Give clients bucket keys. Keep the master key for administration, or leave `master_key` empty.
 - Pick bucket names other than `docs`, `redoc` and `openapi.json`, which FastAPI serves itself.
 - Protect `config.yaml` like a password file. It holds every key in plain text.
@@ -51,7 +52,7 @@ These follow from the code as it is today:
 | --- | --- |
 | Keys | `config.yaml`, plain text, never written anywhere else |
 | Object bytes | `/data/<bucket>/<key>`, unencrypted |
-| Object metadata | `/data/hybrids3.db`: key names, sizes, content types, MD5 ETags and timestamps |
+| Object metadata | `/data/hybrids3.db`: key names, sizes, content types, MD5 ETags and timestamps. Custom metadata, extracted tags and the search index also live here when used |
 | Logs | stdout: request IDs, bucket names, object keys, sizes and error codes, plus uvicorn's access log with every request line. No object content |
 
 Object keys are logged, so do not put secrets in key names.

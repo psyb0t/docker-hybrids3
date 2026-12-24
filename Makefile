@@ -98,7 +98,7 @@ format: dev-image ## Auto-format with autoflake + isort + black
 	$(DEV_RUN) black app tests
 
 test-unit: dev-image ## Run Python unit tests inside the dev container
-	$(DEV_RUN) pytest tests/test_lock_unit.py -v
+	$(DEV_RUN) pytest tests/test_lock_unit.py tests/test_search_unit.py -v
 
 # ── Integration tests ────────────────────────────────────────────────────────
 # Runs on the host: test.sh shells out to `docker build` / `docker run` against

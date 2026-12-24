@@ -55,9 +55,9 @@ Every object key has its own read-write lock. Any number of reads can hold it to
 
 | Operation | Lock |
 | --- | --- |
-| GET and HEAD, MCP `download_object` | read |
-| PUT and DELETE, MCP `upload_object` and `delete_object` | write |
-| Listings, MCP `object_info` | none, they only read SQLite |
+| GET and HEAD, MCP `download_object`, embedded tag reader | read |
+| PUT and DELETE, metadata PATCH, MCP `upload_object`, `delete_object` and `set_object_metadata` | write |
+| Listings, search, MCP `object_info` | none, they only read SQLite |
 
 For a GET, the read lock covers looking up the metadata and the file; the body is streamed after the lock is released. Uploads replace files by rename, so a download that overlaps an upload of the same key can start on the old file after the new one is in place, or fail if the object was deleted in between.
 

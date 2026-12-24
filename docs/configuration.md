@@ -15,6 +15,8 @@ The annotated example is [`config.example.yaml`](https://github.com/psyb0t/docke
 master_key: "change-me-to-something-secret"
 master_public_key: "master"
 cleanup_interval: 1m
+search_enabled: false
+search_extract_metadata: false
 lock_acquire_timeout: 30
 lock_hold_timeout: 300
 lock_max_waiters: 100
@@ -45,6 +47,8 @@ Replace every key before you expose the server. The example keys are public.
 | `master_key` | `""` | Secret that works on every bucket for every operation and is the only key that lists all buckets. Empty disables the master key. See [Keys and access](keys-and-access.md#master-key) |
 | `master_public_key` | `"master"` | Non-secret `aws_access_key_id` that pairs with `master_key` for S3 clients |
 | `cleanup_interval` | `60` | Time between runs of the cleanup loop that deletes expired objects and orphan files. A [duration](#durations) or a number of seconds. Use a value above zero |
+| `search_enabled` | `false` | Enable SQLite FTS5 object search and metadata writes. Set to the YAML boolean `true` and restart. The first enabled startup builds the index from the existing object catalog |
+| `search_extract_metadata` | `false` | Read supported embedded file tags in the background. Requires `search_enabled: true`. The worker processes existing files and new uploads |
 | `lock_acquire_timeout` | `30` | Seconds a request waits for the lock on one object before it gets `503`. Decimals allowed |
 | `lock_hold_timeout` | `300` | Seconds a request may hold the lock on one object. When it runs out, the lock is released and the request gets `503`. Raise it if large uploads over slow links take longer |
 | `lock_max_waiters` | `100` | Requests that may wait for the same object at once. The next one gets `503` immediately |
@@ -52,6 +56,10 @@ Replace every key before you expose the server. The example keys are public.
 | `buckets` | none | Map of bucket name to bucket settings. At least one bucket is required |
 
 [Storage, expiry and locking](storage.md#locking) explains the three lock settings.
+
+Search runs on stored paths, MIME types and JSON metadata. The index takes additional disk space and updates with the object catalog. Setting `search_enabled: false` removes the index on restart and retains the custom metadata. Enabling it again rebuilds the index. See [object search](http-api.md#searching-objects).
+
+Embedded tags can expose location, author names and other details. Search returns them under the bucket's existing read policy, including anonymous reads of public buckets. Turning extraction off stops the worker. Previously extracted tags stay in the catalog.
 
 ## Bucket settings
 

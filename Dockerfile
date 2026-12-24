@@ -32,7 +32,8 @@ FROM python@sha256:93ab4b7fa528b25124c97bcc755415e60eb671a86b4dbe0328df2fe2d1c11
 LABEL io.modelcontextprotocol.server.name="io.github.psyb0t/hybrids3"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libmagic1 \
+    && apt-get install -y --no-install-recommends \
+       libmagic1 libimage-exiftool-perl libarchive-zip-perl util-linux \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 1000 hybrids3 \

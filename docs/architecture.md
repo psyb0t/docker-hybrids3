@@ -18,10 +18,12 @@ All code is in [`app/`](https://github.com/psyb0t/docker-hybrids3/tree/main/app)
 | `routes.py` | HTTP and S3 routes, the presign endpoint, auth checks and the JSON or XML error format |
 | `auth.py` | Bearer token checks and SigV4 header or presigned URL checks |
 | `sigv4.py` | AWS Signature V4 parsing, verification and presigned URL generation |
-| `mcp_server.py` | The seven MCP tools |
+| `mcp_server.py` | MCP storage and search tools |
 | `lock.py` | Per-object async read-write locks with timeouts and a queue limit |
 | `storage.py` | Safe path resolution, atomic writes, reads, deletes and the on-disk listing |
 | `db.py` | The SQLite `objects` table |
+| `search.py` | Search validation, custom metadata and the optional full-text index |
+| `embedded_metadata.py` | Optional background reader for embedded file tags |
 | `scheduler.py` | The cleanup loop for expired objects and orphan files |
 | `mimetype.py` | libmagic detection with an extension fallback |
 | `s3xml.py` | S3 XML response documents |

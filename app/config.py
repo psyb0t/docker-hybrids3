@@ -35,6 +35,8 @@ class AppConfig:
     lock_max_waiters: int         # max queued requests per key before 503
     path_prefix: str              # e.g. "/storage" — serve all routes under this prefix
     buckets: dict[str, BucketConfig]
+    search_enabled: bool = False
+    search_extract_metadata: bool = False
 
     def find_by_public_key(self, public_key: str) -> BucketConfig | None:
         """Look up a bucket by its public key (aws_access_key_id)."""
@@ -96,6 +98,17 @@ def load_config(path: str) -> AppConfig:
         log.error("Config file is empty: %s", path)
         sys.exit(1)
 
+    search_enabled = raw.get("search_enabled", False)
+    if not isinstance(search_enabled, bool):
+        log.error("search_enabled must be a boolean")
+        sys.exit(1)
+    search_extract_metadata = raw.get("search_extract_metadata", False)
+    if not isinstance(search_extract_metadata, bool) or (
+        search_extract_metadata and not search_enabled
+    ):
+        log.error("search_extract_metadata must be a boolean and requires search_enabled")
+        sys.exit(1)
+
     buckets: dict[str, BucketConfig] = {}
     for name, cfg in raw.get("buckets", {}).items():
         if "/" in name or ".." in name or not name:
@@ -132,4 +145,6 @@ def load_config(path: str) -> AppConfig:
         lock_max_waiters=int(raw.get("lock_max_waiters", 100)),
         path_prefix=path_prefix,
         buckets=buckets,
+        search_enabled=search_enabled,
+        search_extract_metadata=search_extract_metadata,
     )

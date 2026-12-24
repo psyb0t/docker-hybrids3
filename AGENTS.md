@@ -19,7 +19,9 @@ All application code is in `app/`, flat modules imported by bare name (`from con
 - `routes.py`: every HTTP and S3 route on one `APIRouter`. `_is_s3` (a `AWS4-HMAC-SHA256` Authorization header or any `x-amz-*` header) picks XML or JSON responses. `_check_read_auth` and `_check_write_auth` return `404 NoSuchBucket` to unauthorized callers so bucket existence does not leak.
 - `auth.py`: Bearer token checks against the bucket key or master key with `hmac.compare_digest`, and SigV4 header or presigned URL checks that look the bucket up by `public_key`.
 - `sigv4.py`: SigV4 parsing, verification and presigned URL generation. Verification uses `_effective_path`, the path the client signed, including `path_prefix`.
-- `mcp_server.py`: the FastMCP server and its seven tools. Each tool takes an `auth_key` and repeats the HTTP auth rules itself; `mask_error_details=True` hides exceptions.
+- `mcp_server.py` defines the FastMCP tools. Each tool takes an `auth_key` and repeats the HTTP auth rules. `mask_error_details=True` hides exceptions.
+- `search.py` manages the optional SQLite search index, shared HTTP and MCP request validation, and custom metadata.
+- `embedded_metadata.py` reads tags with ExifTool when extraction is enabled and saves them only if the object version still matches.
 - `lock.py`: `LockManager`, an async read-write lock per `(bucket, key)` with acquire timeout, hold timeout and a waiter cap. Raises `LockTimeout`, `LockHoldTimeout` or `LockOverloaded`, which callers turn into `503`.
 - `storage.py`: `_safe_path` (resolve plus `relative_to` against the bucket root), writes, reads, deletes with empty parent pruning, and the on-disk listing used by orphan cleanup.
 - `db.py`: the `objects` table (`bucket`, `key`, `content_type`, `size`, `etag`, `uploaded_at`, `expires_at`), WAL mode, escaped `LIKE` prefix queries.
@@ -36,7 +38,7 @@ Request path for an upload: client -> `RequestIdMiddleware` -> `McpAuthMiddlewar
 - `uv` with a supply-chain age gate: `[tool.uv] exclude-newer` in `pyproject.toml`, moved only by `scripts/bump_exclude_newer.sh` through the `pkg-*` Make targets.
 - Images: `Dockerfile` (multi-stage production image, `uv sync --frozen --no-dev`, runs as UID 1000) and `Dockerfile.dev` (the dev container that lint, format, unit tests, dependency changes and the test helpers run in). Both pin the Python base and `uv` by digest.
 - Dev tools in the `dev` dependency group: pytest, pytest-asyncio, boto3, flake8, black, isort, autoflake, mypy, vulture.
-- Tests: pytest for `app/lock.py`, plus a Bash integration suite (`test.sh`, `tests/*.sh`) against a real container.
+- Tests: pytest for locking and SQLite search, plus a Bash integration suite (`test.sh`, `tests/*.sh`) against a real container.
 - CI: `.github/workflows/pipeline.yml` calling `psyb0t/reusable-github-workflows`.
 
 ## Layout
@@ -53,7 +55,7 @@ Request path for an upload: client -> `RequestIdMiddleware` -> `McpAuthMiddlewar
 | `scripts/bump_exclude_newer.sh` | Moves the `exclude-newer` gate, called by the `pkg-*` targets |
 | `test.sh`, `tests/common.sh` | Integration runner and its shared helpers |
 | `tests/test_*.sh` | Integration tests, each registered in `ALL_TESTS` |
-| `tests/test_lock_unit.py` | pytest unit tests for `app/lock.py` |
+| `tests/*_unit.py` | pytest unit tests for locking and search |
 | `docs/` | The documentation pages |
 | `website/` | The Docusaurus site that builds `docs/` for GitHub Pages |
 | `.agents/skills/hybrids3/` | The agent skill and the `scripts/hybrids3.sh` curl helper |
@@ -72,7 +74,7 @@ Docker, Make, Bash and curl are enough. Lint, unit tests and the Python test hel
 make help        # every target
 make lint        # flake8 + mypy in the dev container
 make format      # autoflake + isort + black in the dev container
-make test-unit   # pytest tests/test_lock_unit.py in the dev container
+make test-unit   # pytest in the dev container
 make test        # production image + unit tests + integration suite (what CI runs)
 make build       # production image psyb0t/hybrids3:latest
 make run         # run it locally with ./config.yaml, then make logs / make stop

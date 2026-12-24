@@ -14,6 +14,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from pydantic import ValidationError
 
 from auth import check_bearer
 from config import DATA_DIR, AppConfig
@@ -21,12 +22,20 @@ from lock import LockHoldTimeout, LockManager, LockOverloaded, LockTimeout
 from db import delete_object_meta, get_object_meta, list_objects_meta, upsert_object
 from logger import get_logger
 from mimetype import detect as detect_mimetype
+from search import (
+    InvalidSearchValue,
+    MetadataRequest,
+    SearchRequest,
+    update_metadata,
+)
+from search import search_objects as run_object_search
 from storage import delete_file, finalize_file, read_file, write_path
 
 log = get_logger(__name__)
 
 # max bytes for MCP download (50MB) — larger files should use HTTP
 MCP_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+_SEARCH_DISABLED = "Search is disabled"
 
 mcp = FastMCP(
     "hybrids3",
@@ -270,6 +279,63 @@ async def list_objects(
             for o in objects
         ],
     }
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def search_objects(
+    bucket: str, options: SearchRequest | None = None, auth_key: str = ""
+) -> dict[str, Any]:
+    """Search object paths and metadata in one bucket when search is enabled.
+
+    Args:
+        bucket: The bucket to search.
+        options: Text query, filters and pagination. An empty query browses matching objects.
+        auth_key: The bucket or master key. Omit for public buckets.
+    """
+    err = _check_bucket(bucket)
+    if err:
+        return err
+    if not _config.buckets[bucket].public and not _check_key(bucket, auth_key):
+        return {"error": f"Bucket '{bucket}' does not exist"}
+    if not _config.search_enabled:
+        return {"error": _SEARCH_DISABLED}
+    try:
+        return {"ok": True, **run_object_search(_db, bucket, options or SearchRequest())}
+    except InvalidSearchValue as exc:
+        return {"error": str(exc)}
+
+
+@mcp.tool(annotations=ToolAnnotations(idempotentHint=True, destructiveHint=True))
+async def set_object_metadata(
+    bucket: str, key: str, metadata: dict[str, Any], auth_key: str
+) -> dict[str, Any]:
+    """Replace an object's searchable JSON metadata without changing its bytes.
+
+    Args:
+        bucket: The bucket containing the object.
+        key: The object key.
+        metadata: The complete JSON document. An empty object clears the metadata.
+        auth_key: The bucket or master key for writes.
+    """
+    err = _check_bucket(bucket)
+    if err:
+        return err
+    if not _check_key(bucket, auth_key):
+        return {"error": f"Bucket '{bucket}' does not exist"}
+    if not _config.search_enabled:
+        return {"error": _SEARCH_DISABLED}
+    try:
+        payload = MetadataRequest(metadata=metadata)
+        async with _locks.write(bucket, key):
+            if not update_metadata(_db, bucket, key, payload):
+                return {"error": f"Object '{key}' not found"}
+    except (LockTimeout, LockHoldTimeout, LockOverloaded) as exc:
+        return _lock_err(exc)
+    except ValidationError:
+        return {"error": "Invalid metadata request"}
+    except InvalidSearchValue as exc:
+        return {"error": str(exc)}
+    return {"ok": True}
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

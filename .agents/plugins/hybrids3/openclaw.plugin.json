@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "code-plugin",
   "summary": "Wire an OpenClaw agent to a self-hosted hybrids3 object storage service over MCP: upload, download, list, and delete objects as tools.",
-  "description": "A thin stdio<->HTTP bridge that connects an MCP client (OpenClaw, Claude, Cursor, Codex, ...) to a running hybrids3 instance's MCP endpoint (/mcp/), exposing its object storage tools: upload_object, download_object, delete_object, list_objects, list_buckets, object_info, and presign_url. hybrids3 is self-hosted: you run the server yourself and point this bridge at it. See https://github.com/psyb0t/docker-hybrids3.",
+  "description": "Connects an MCP client to a running hybrids3 server at /mcp/. The tools upload, download, list and delete objects, create presigned URLs, and search objects or set metadata when search is enabled. See https://github.com/psyb0t/docker-hybrids3.",
   "extensions": ["./bin/cli.js"],
   "compat": {
     "pluginApi": ">=2026.3.24-beta.2"

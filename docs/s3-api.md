@@ -7,6 +7,8 @@ description: "Use boto3, aws-cli or any AWS SDK with hybrids3: Signature V4 cred
 
 hybrids3 accepts AWS Signature Version 4 requests, so existing boto3 or AWS SDK code works after you change the endpoint and the credentials. The S3 operations map onto the same routes as the [HTTP API](http-api.md); requests that carry SigV4 auth or `x-amz-*` headers get S3 XML back instead of JSON.
 
+Uploads and deletes made with an S3 client update the optional [object search index](http-api.md#searching-objects). Use the hybrids3 HTTP API or MCP to query it or attach searchable JSON metadata.
+
 ## Authentication
 
 | SDK setting | Value |

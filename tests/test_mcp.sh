@@ -29,8 +29,34 @@ test_mcp_list_tools() {
     assert_contains "$out" "list_objects" "has list_objects"
     assert_contains "$out" "list_buckets" "has list_buckets"
     assert_contains "$out" "object_info" "has object_info"
+    assert_contains "$out" "search_objects" "has search_objects"
+    assert_contains "$out" "set_object_metadata" "has set_object_metadata"
 }
 ALL_TESTS+=(test_mcp_list_tools)
+
+test_mcp_object_search() {
+    local out
+    out=$(run_mcp "
+        target = {'bucket': 'private-bucket', 'key': 'mcp-search.txt', 'auth_key': 'priv-key'}
+        upload = await client.call_tool('upload_object', {**target, 'content': 'sample'})
+        assert upload.data['ok']
+        try:
+            written = await client.call_tool('set_object_metadata', {
+                **target, 'metadata': {'description': 'spare drum'},
+            })
+            assert written.data['ok']
+            query = {'bucket': target['bucket'], 'options': {'query': 'spare drum'}}
+            denied = await client.call_tool('search_objects', {**query, 'auth_key': 'pub-key'})
+            assert 'error' in denied.data
+            found = await client.call_tool('search_objects', {**query, 'auth_key': 'priv-key'})
+            assert found.data['ok']
+            assert [obj['key'] for obj in found.data['objects']] == [target['key']]
+        finally:
+            await client.call_tool('delete_object', target)
+    ") || { echo "  FAIL: MCP search: $out"; return 1; }
+    echo "  OK: MCP metadata write and private search"
+}
+ALL_TESTS+=(test_mcp_object_search)
 
 test_mcp_upload_download() {
     local out

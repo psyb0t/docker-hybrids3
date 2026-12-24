@@ -136,6 +136,8 @@ setup() {
 master_key: "test-master-key"
 master_public_key: "test-master-pub"
 cleanup_interval: 3
+search_enabled: true
+search_extract_metadata: true
 
 lock_acquire_timeout: 0.5
 lock_hold_timeout: 2

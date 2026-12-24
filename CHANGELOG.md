@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+- Added opt-in SQLite FTS5 object search over HTTP and MCP, with path, MIME type, extension and custom JSON metadata filters. Enabling it indexes the existing object catalog and updates the index on writes and deletes.
+- Added optional background extraction of embedded file metadata, including MP3, WAV, images, DOCX and PDF. Extracted tags are searchable and stored separately from custom metadata.
+
 ## [v0.3.12], 2026-11-27
 
 - The agent skill now covers only using a hybrids3 server that is already running: the S3 API, the plain HTTP API, the MCP tools and the `scripts/hybrids3.sh` helper. Install and deployment steps are out of the skill and stay in the [documentation](https://psyb0t.github.io/docker-hybrids3/). `references/setup.md` is removed.

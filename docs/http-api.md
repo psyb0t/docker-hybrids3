@@ -5,7 +5,7 @@ description: "Every hybrids3 HTTP route with its auth, query parameters, respons
 
 # HTTP API
 
-The plain HTTP API is for `curl`, shell scripts and any client that would rather send a Bearer token than sign requests. It is the same set of routes the [S3 API](s3-api.md) uses; only the authentication and the response format differ. The routes live in [`app/routes.py`](https://github.com/psyb0t/docker-hybrids3/blob/main/app/routes.py).
+The plain HTTP API is for `curl`, shell scripts and any client that would rather send a Bearer token than sign requests. Basic storage operations share routes with the [S3 API](s3-api.md). Object search and custom metadata are hybrids3 extensions. The routes live in [`app/routes.py`](https://github.com/psyb0t/docker-hybrids3/blob/main/app/routes.py).
 
 All paths below are relative to the server root, or to `path_prefix` when one is [configured](configuration.md#top-level-settings).
 
@@ -48,6 +48,8 @@ curl http://localhost:8080/permanent/doc.pdf \
 | `HEAD` | `/{bucket}/{key}` | read | Object metadata without the body |
 | `DELETE` | `/{bucket}/{key}` | write | Deletes an object. `204` even if it did not exist |
 | `POST` | `/presign/{bucket}/{key}` | write | Creates a presigned URL. See [Presigned URLs](presigned-urls.md) |
+| `POST` | `/search/{bucket}` | read | Searches object paths, MIME types and custom metadata |
+| `PATCH` | `/metadata/{bucket}/{key}` | write | Replaces the object's searchable JSON metadata |
 | `POST` | `/mcp/` | per tool | MCP Streamable HTTP endpoint. See [MCP server](mcp.md) |
 
 "Read" means no key on a public bucket and the bucket key, master key or a presigned GET URL on a private one. "Write" means the bucket key, the master key or, for `PUT /{bucket}/{key}`, a presigned PUT URL.
@@ -115,6 +117,56 @@ Objects come back sorted by key. There is no pagination: with more than 1000 mat
 
 `expires_at` is `null` in buckets without a TTL.
 
+## Searching objects
+
+Set [`search_enabled: true`](configuration.md#top-level-settings) and restart. Search is scoped to one bucket. Send its Bearer key or the master key for a private bucket. Public buckets allow anonymous searches.
+
+```bash
+curl http://localhost:8080/search/uploads \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "query": "metal impact",
+    "prefix": "audio/sfx/",
+    "file_type": "audio",
+    "extension": "wav",
+    "metadata_filters": {"category": "foley"},
+    "limit": 20
+  }'
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `query` | `""` | Up to 512 characters and 32 words. Every word must occur in the key, MIME type, custom metadata or embedded tags. Matching ignores case and Latin accents. Tokens are literal terms |
+| `prefix` | `""` | Exact case-sensitive key prefix, up to 1024 characters |
+| `content_type` | `""` | MIME type without parameters, for example `audio/wav` |
+| `file_type` | `""` | Top-level MIME type, for example `audio`, `image` or `application` |
+| `extension` | `""` | Final filename extension with an optional leading dot. MIME and extension filters ignore case |
+| `metadata_filters` | `{}` | Up to 16 exact top-level field values. JSON types matter and array order matters |
+| `embedded_metadata_filters` | `{}` | Up to 16 exact embedded tag values. Use the qualified tag names returned in `embedded_metadata`, such as `PDF:Title` |
+| `limit` | `20` | Page size from 1 to 50 |
+| `offset` | `0` | Starting position from 0 to 10,000 |
+
+Omit `query` to browse with filters only. The response has `bucket`, `count` for the current page, `objects` and `next_offset` (an integer or `null`). Results are ordered by relevance and then key, or by key for filter-only requests. Each object has its key, content type, size, ETag, upload and expiry times, file type, extension and custom metadata. Expired objects are hidden.
+
+### Replacing searchable metadata
+
+```bash
+curl -X PATCH http://localhost:8080/metadata/uploads/audio/sfx/metal-impact.wav \
+  -H 'Authorization: Bearer uploads-secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"metadata":{"category":"foley","tags":["metal","impact"],"rating":4}}'
+```
+
+Use the bucket or master key. This replaces the full custom metadata document and returns `204` without changing the file bytes, ETag or expiration. The document may contain any JSON fields and values, up to 16 KiB when encoded. Send `{"metadata":{}}` to clear it. Overwriting the file clears its previous custom metadata. Both endpoints accept JSON bodies up to 32 KiB.
+
+Public bucket metadata is visible to anyone who can reach the endpoint. Keep credentials and other sensitive values out of it. To attach S3 upload metadata to the search index, copy those values into the JSON document.
+
+### Reading embedded file tags
+
+Set `search_extract_metadata: true` alongside `search_enabled: true` and restart. The server reads embedded tags in the background from existing files and new uploads. Supported examples include ID3 tags on MP3s, BWF metadata on WAVs, PNG text, EXIF/IPTC/XMP in images, PDF metadata and Office file properties in DOCX. Results return those tags in `embedded_metadata`. The `metadata` field still holds your own JSON.
+
+Files remain searchable by path and MIME type while they wait for extraction. Unsupported, encrypted or unreadable files may have no embedded tags. The reader indexes metadata fields instead of page text, images or audio contents. It omits generated filesystem details and caps saved tags at 16 KiB per object. An overwrite clears tags from the previous file and queues the new one.
+
 ## Listing buckets
 
 ```bash
@@ -156,6 +208,7 @@ Every response carries `X-Request-Id`, which matches the `rid` field in the [log
 | `403` | `AccessDenied` | `GET /` without a valid key, or a presigned GET URL that is invalid or expired |
 | `404` | `NoSuchBucket` | The bucket does not exist, the caller may not see it, or a presigned PUT URL is invalid or expired |
 | `404` | `NoSuchKey` | The object does not exist |
+| `404` | `SearchDisabled` | The search option is off |
 | `413` | `EntityTooLarge` | The upload is larger than the bucket's `max_file_size` |
 | `503` | `ServiceUnavailable` | Too many requests are already waiting for this object (`lock_max_waiters`) |
 | `503` | `RequestTimeout` | The request waited longer than `lock_acquire_timeout` or held the lock longer than `lock_hold_timeout` |

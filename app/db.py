@@ -1,8 +1,12 @@
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+from search import init_search
 
-def init_db(db_path: str) -> sqlite3.Connection:
+
+def init_db(
+    db_path: str, *, search_enabled: bool = False, extract_metadata: bool = False
+) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -16,10 +20,26 @@ def init_db(db_path: str) -> sqlite3.Connection:
             etag TEXT NOT NULL,
             uploaded_at TEXT NOT NULL,
             expires_at TEXT,
+            search_metadata TEXT NOT NULL DEFAULT '{}',
+            embedded_metadata TEXT,
             PRIMARY KEY (bucket, key)
         )
     """)
+    columns = conn.execute("PRAGMA table_info(objects)").fetchall()
+    column_names = {row["name"] for row in columns}
+    if "search_metadata" not in column_names:
+        conn.execute("ALTER TABLE objects ADD COLUMN search_metadata TEXT NOT NULL DEFAULT '{}'")
+    if "embedded_metadata" not in column_names:
+        conn.execute("ALTER TABLE objects ADD COLUMN embedded_metadata TEXT")
+    if extract_metadata:
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS objects_metadata_pending
+            ON objects(bucket, key) WHERE embedded_metadata IS NULL
+        """)
+    else:
+        conn.execute("DROP INDEX IF EXISTS objects_metadata_pending")
     conn.commit()
+    init_search(conn, search_enabled)
     return conn
 
 
@@ -37,25 +57,37 @@ def upsert_object(
     expires_at = None
     if ttl_seconds > 0:
         expires_at = (now + timedelta(seconds=ttl_seconds)).isoformat()
-    conn.execute(
-        """INSERT OR REPLACE INTO objects
-           (bucket, key, content_type, size, etag, uploaded_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (bucket, key, content_type, size, etag, now_iso, expires_at),
-    )
-    conn.commit()
+    with conn:
+        conn.execute(
+            """INSERT INTO objects
+               (bucket, key, content_type, size, etag, uploaded_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (bucket, key) DO UPDATE SET
+                   content_type = excluded.content_type,
+                   size = excluded.size,
+                   etag = excluded.etag,
+                   uploaded_at = excluded.uploaded_at,
+                   expires_at = excluded.expires_at,
+                   search_metadata = excluded.search_metadata,
+                   embedded_metadata = excluded.embedded_metadata""",
+            (bucket, key, content_type, size, etag, now_iso, expires_at),
+        )
 
 
 def get_object_meta(conn: sqlite3.Connection, bucket: str, key: str) -> dict | None:
-    row = conn.execute("SELECT * FROM objects WHERE bucket=? AND key=?", (bucket, key)).fetchone()
+    row = conn.execute(
+        """SELECT bucket, key, content_type, size, etag, uploaded_at, expires_at
+           FROM objects WHERE bucket=? AND key=?""",
+        (bucket, key),
+    ).fetchone()
     if not row:
         return None
     return dict(row)
 
 
 def delete_object_meta(conn: sqlite3.Connection, bucket: str, key: str) -> None:
-    conn.execute("DELETE FROM objects WHERE bucket=? AND key=?", (bucket, key))
-    conn.commit()
+    with conn:
+        conn.execute("DELETE FROM objects WHERE bucket=? AND key=?", (bucket, key))
 
 
 def list_objects_meta(
@@ -68,13 +100,15 @@ def list_objects_meta(
         # escape LIKE wildcards in user-supplied prefix
         escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         rows = conn.execute(
-            "SELECT * FROM objects WHERE bucket=? AND key LIKE ? ESCAPE '\\'"
+            "SELECT bucket, key, content_type, size, etag, uploaded_at, expires_at"
+            " FROM objects WHERE bucket=? AND key LIKE ? ESCAPE '\\'"
             " ORDER BY key LIMIT ?",
             (bucket, escaped + "%", max_keys),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT * FROM objects WHERE bucket=? ORDER BY key LIMIT ?",
+            """SELECT bucket, key, content_type, size, etag, uploaded_at, expires_at
+               FROM objects WHERE bucket=? ORDER BY key LIMIT ?""",
             (bucket, max_keys),
         ).fetchall()
     return [dict(r) for r in rows]

@@ -11,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 import routes
 from config import DATA_DIR, load_config
 from db import init_db
+from embedded_metadata import scan_embedded_metadata
 from lock import LockManager
 from logger import get_logger, new_request_id
 from scheduler import cleanup_loop
@@ -44,7 +45,9 @@ async def _app_lifespan(app: FastAPI):
         ensure_bucket_dir(DATA_DIR, name)
 
     db_path = os.path.join(DATA_DIR, "hybrids3.db")
-    conn = init_db(db_path)
+    conn = init_db(
+        db_path, search_enabled=cfg.search_enabled, extract_metadata=cfg.search_extract_metadata
+    )
 
     locks = LockManager(
         acquire_timeout=cfg.lock_acquire_timeout,
@@ -66,11 +69,13 @@ async def _app_lifespan(app: FastAPI):
         mcp_server.init(cfg, conn, locks)
         log.info("MCP server mounted", extra={"path": f"{cfg.path_prefix}/mcp"})
 
-    task = asyncio.create_task(cleanup_loop(cfg, conn))
+    tasks = [asyncio.create_task(cleanup_loop(cfg, conn))]
+    if cfg.search_extract_metadata:
+        tasks.append(asyncio.create_task(scan_embedded_metadata(cfg, conn, locks)))
 
     log.info(
         "HybridS3 started",
-        extra={"buckets": len(cfg.buckets)},
+        extra={"buckets": len(cfg.buckets), "search_enabled": cfg.search_enabled},
     )
     for name, bc in cfg.buckets.items():
         log.info(
@@ -83,14 +88,17 @@ async def _app_lifespan(app: FastAPI):
             },
         )
 
-    yield
-
-    task.cancel()
     try:
-        await task
-    except asyncio.CancelledError:
-        pass
-    conn.close()
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        try:
+            for result in await asyncio.gather(*tasks, return_exceptions=True):
+                if isinstance(result, Exception):
+                    log.error("background task failed", exc_info=result)
+        finally:
+            conn.close()
 
 
 # set during lifespan from config

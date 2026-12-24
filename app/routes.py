@@ -1,9 +1,11 @@
 import hmac
 import sqlite3
 import uuid
+from http import HTTPStatus
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import ValidationError
 
 from auth import check_aws_auth, check_bearer, extract_bearer
 from sigv4 import generate_presigned_url, parse_header, verify_header
@@ -13,6 +15,14 @@ from db import delete_object_meta, get_object_meta, list_objects_meta, upsert_ob
 from logger import get_logger, get_request_id
 from mimetype import detect as detect_mimetype
 from s3xml import error_xml, list_buckets_xml, list_objects_xml, location_xml
+from search import (
+    SEARCH_BODY_LIMIT,
+    InvalidSearchValue,
+    MetadataRequest,
+    SearchRequest,
+    search_objects,
+    update_metadata,
+)
 from storage import delete_file, finalize_file, read_file, write_path
 
 log = get_logger(__name__)
@@ -25,6 +35,8 @@ db_conn: sqlite3.Connection = None  # type: ignore[assignment]
 lock_manager: LockManager = None  # type: ignore[assignment]
 
 _GENERIC_CONTENT_TYPES = {"", "application/octet-stream", "application/x-www-form-urlencoded"}
+_SEARCH_DISABLED = "Search is disabled"
+_INVALID_SEARCH_ARGUMENT = "InvalidArgument"
 
 
 def _is_s3(request: Request) -> bool:
@@ -144,6 +156,62 @@ async def list_buckets(request: Request) -> Response:
     if _is_s3(request):
         return Response(content=list_buckets_xml(names), media_type="application/xml")
     return JSONResponse({"buckets": names})
+
+
+async def _search_body(request: Request) -> bytearray:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > SEARCH_BODY_LIMIT:
+            raise InvalidSearchValue("Request exceeds 32 KiB")
+        body.extend(chunk)
+    return body
+
+
+@router.post("/search/{bucket}")
+async def search_bucket(request: Request, bucket: str) -> Response:
+    """Search one bucket using the same read permissions as object listing."""
+    bucket_cfg, error = _get_bucket(request, bucket)
+    if error is not None:
+        return error
+    error = _check_read_auth(request, bucket_cfg)
+    if error is not None:
+        return error
+    if not config.search_enabled:
+        return _err(request, HTTPStatus.NOT_FOUND, "SearchDisabled", _SEARCH_DISABLED)
+    try:
+        payload = SearchRequest.model_validate_json(await _search_body(request))
+        return JSONResponse(search_objects(db_conn, bucket, payload))
+    except ValidationError:
+        message = "Invalid search request"
+    except InvalidSearchValue as exc:
+        message = str(exc)
+    return _err(request, HTTPStatus.BAD_REQUEST, _INVALID_SEARCH_ARGUMENT, message)
+
+
+@router.patch("/metadata/{bucket}/{key:path}")
+async def set_object_metadata_route(request: Request, bucket: str, key: str) -> Response:
+    """Replace an object's searchable metadata with bucket write access."""
+    _, error = _get_bucket(request, bucket)
+    if error is not None:
+        return error
+    error = _check_write_auth(request, bucket)
+    if error is not None:
+        return error
+    if not config.search_enabled:
+        return _err(request, HTTPStatus.NOT_FOUND, "SearchDisabled", _SEARCH_DISABLED)
+    try:
+        payload = MetadataRequest.model_validate_json(await _search_body(request))
+        async with lock_manager.write(bucket, key):
+            if not update_metadata(db_conn, bucket, key, payload):
+                return _err(request, HTTPStatus.NOT_FOUND, "NoSuchKey", "Object not found")
+        return Response(status_code=HTTPStatus.NO_CONTENT)
+    except (LockTimeout, LockHoldTimeout, LockOverloaded) as exc:
+        return _lock_err(request, exc)
+    except ValidationError:
+        message = "Invalid metadata request"
+    except InvalidSearchValue as exc:
+        message = str(exc)
+    return _err(request, HTTPStatus.BAD_REQUEST, _INVALID_SEARCH_ARGUMENT, message)
 
 
 # ── presign ──────────────────────────────────────────────────────────────────

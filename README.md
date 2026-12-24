@@ -81,7 +81,7 @@ s3 = boto3.client(
 s3.put_object(Bucket="uploads", Key="file.txt", Body=b"hello")
 ```
 
-MCP, Streamable HTTP at `/mcp/`, with seven tools for uploading, downloading, listing, deleting and presigning:
+MCP over Streamable HTTP at `/mcp/` supports storage operations, presigned links and optional object search:
 
 ```json
 {
@@ -95,6 +95,10 @@ MCP, Streamable HTTP at `/mcp/`, with seven tools for uploading, downloading, li
 ```
 
 There is also an agent skill and plugin for Claude Code, Codex and OpenClaw; see [Agent integrations](https://psyb0t.github.io/docker-hybrids3/agent-integrations/).
+
+Set `search_enabled: true` to search existing and new objects by path, MIME type, extension and custom JSON metadata over [HTTP](https://psyb0t.github.io/docker-hybrids3/http-api/#searching-objects) or [MCP](https://psyb0t.github.io/docker-hybrids3/mcp/#search_objects).
+
+Set `search_extract_metadata: true` as well to index embedded tags, including MP3 titles, image metadata and DOCX or PDF properties.
 
 ## Documentation
 

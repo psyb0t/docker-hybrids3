@@ -28,7 +28,7 @@ black, isort and flake8 use a line length of 100. black, isort and mypy read the
 ## Tests
 
 ```bash
-make test-unit   # pytest tests/test_lock_unit.py in the dev container
+make test-unit   # locking and object search tests in the dev container
 make test        # production image, unit tests, then the integration suite
 ```
 
@@ -87,16 +87,16 @@ make docs-lock   # refresh website/pnpm-lock.yaml after changing website/package
 
 ## CI
 
-[`.github/workflows/pipeline.yml`](https://github.com/psyb0t/docker-hybrids3/blob/main/.github/workflows/pipeline.yml) runs on every push, using the shared workflows in [psyb0t/reusable-github-workflows](https://github.com/psyb0t/reusable-github-workflows):
+[`.github/workflows/pipeline.yml`](https://github.com/psyb0t/docker-hybrids3/blob/main/.github/workflows/pipeline.yml) runs on branch pushes and version tags using the [shared workflows](https://github.com/psyb0t/reusable-github-workflows).
 
 | Push | Jobs |
 | --- | --- |
 | Any branch | `code`: `make lint` and `make test` |
-| `main` | `code`, then the image build for `linux/amd64` and `linux/arm64`, pushed as `latest` and `sha-<commit>` with a vulnerability scan, then the badges |
-| `vX.Y.Z` tag | `wait` for the `main` run of the tagged commit to pass, `docker-promote` the `sha-<commit>` image to the release tag without rebuilding, `release` the GitHub release, then publish the skill and plugin to ClawHub and the entry to the MCP Registry |
+| `main` | `code`, then build and scan the `linux/amd64` and `linux/arm64` image and publish `latest` and `sha-<commit>`. The badges job runs after `code` passes |
+| `vX.Y.Z` tag | `wait` for the `main` run of the tagged commit to pass, promote its `sha-<commit>` image without rebuilding, and create the GitHub release. The badges and registry jobs run after the release |
 
 The other workflows mirror the repository to GitLab and Codeberg, archive it, copy issues back from the mirrors and close pull requests.
 
 ## Releases
 
-A release is an annotated `vX.Y.Z` tag on a `main` commit whose pipeline run passed. Write the CHANGELOG entry and update the version in `.agents/.codex-plugin/plugin.json` in the commit before tagging. The tag pipeline promotes that commit's image, so what was tested on `main` is what ships.
+Write the CHANGELOG entry and update the version in `.agents/.codex-plugin/plugin.json` in the release commit. Push the commit to `main` and push its annotated `vX.Y.Z` tag in the same release operation. The tag pipeline waits for that commit's `main` run to pass before it publishes anything.

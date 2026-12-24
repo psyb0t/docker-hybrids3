@@ -6,7 +6,15 @@ name: pipeline
 # image digests to the release tag without rebuilding, cuts the GitHub
 # release, and publishes the skill, the OpenClaw plugin and the MCP Registry
 # entry.
-on: [push]
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+concurrency:
+  # A release tag can still need an older run on the default branch.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref_name == github.event.repository.default_branch && github.run_id || '' }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch }}
 
 permissions: {}
 
@@ -14,7 +22,7 @@ jobs:
   # Lint and tests. Both targets run their tools in containers, so the runner
   # needs only Docker, Make, Bash and curl. No credentials.
   code:
-    if: "!startsWith(github.ref, 'refs/tags/')"
+    if: github.ref_type == 'branch'
     permissions:
       contents: read
       security-events: write
@@ -24,8 +32,8 @@ jobs:
       test_command: "make test"
 
   badges:
-    needs: [code, wait]
-    if: "always() && ((github.ref_name == github.event.repository.default_branch && needs.code.result == 'success') || (startsWith(github.ref, 'refs/tags/') && needs.wait.result == 'success'))"
+    needs: [code, release]
+    if: always() && ((github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && needs.code.result == 'success') || (github.ref_type == 'tag' && needs.release.result == 'success'))
     permissions:
       contents: write
     uses: psyb0t/reusable-github-workflows/.github/workflows/create-badges.yml@master
@@ -34,7 +42,7 @@ jobs:
   # after the code job.
   docker:
     needs: [code]
-    if: "!startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch"
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
     permissions:
       contents: write # GitHub Release
       security-events: write # upload the Grype SARIF to the Security tab

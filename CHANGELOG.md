@@ -2,10 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [v0.4.0], 2026-12-24
 
 - Added opt-in SQLite FTS5 object search over HTTP and MCP, with path, MIME type, extension and custom JSON metadata filters. Enabling it indexes the existing object catalog and updates the index on writes and deletes.
 - Added optional background extraction of embedded file metadata, including MP3, WAV, images, DOCX and PDF. Extracted tags are searchable and stored separately from custom metadata.
+- Release tags wait for the matching default-branch pipeline. Badges update for a tag after the release is published.
 
 ## [v0.3.12], 2026-11-27
 

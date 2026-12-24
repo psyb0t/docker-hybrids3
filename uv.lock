@@ -3,7 +3,7 @@ revision = 3
 requires-python = "==3.12.*"
 
 [options]
-exclude-newer = "2026-06-01T00:00:00Z"
+exclude-newer = "2026-12-21T00:00:00Z"
 
 [[package]]
 name = "aiofile"
@@ -447,7 +447,7 @@ wheels = [
 
 [[package]]
 name = "hybrids3"
-version = "0.1.0"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -456,6 +456,7 @@ dependencies = [
     { name = "pytimeparse2" },
     { name = "pyyaml" },
     { name = "uvicorn" },
+    { name = "watchfiles" },
 ]
 
 [package.dev-dependencies]
@@ -479,6 +480,7 @@ requires-dist = [
     { name = "pytimeparse2", specifier = "==1.7.1" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "uvicorn", specifier = "==0.44.0" },
+    { name = "watchfiles", specifier = "==1.2.0" },
 ]
 
 [package.metadata.requires-dev]

@@ -10,6 +10,7 @@ from logger import get_logger
 log = get_logger(__name__)
 
 DATA_DIR = "/data"
+_DEFAULT_RECONCILE_INTERVAL = 3600
 
 _SIZE_UNITS = {"b": 1, "kb": 1024, "mb": 1024**2, "gb": 1024**3, "tb": 1024**4}
 _SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s*$")
@@ -30,13 +31,14 @@ class AppConfig:
     master_key: str
     master_public_key: str
     cleanup_interval: int
-    lock_acquire_timeout: float   # seconds to wait for a lock before 503
-    lock_hold_timeout: float      # seconds a lock may be held before 503
-    lock_max_waiters: int         # max queued requests per key before 503
-    path_prefix: str              # e.g. "/storage" — serve all routes under this prefix
+    lock_acquire_timeout: float  # seconds to wait for a lock before 503
+    lock_hold_timeout: float  # seconds a lock may be held before 503
+    lock_max_waiters: int  # max queued requests per key before 503
+    path_prefix: str  # e.g. "/storage" — serve all routes under this prefix
     buckets: dict[str, BucketConfig]
     search_enabled: bool = False
     search_extract_metadata: bool = False
+    reconcile_interval: int = _DEFAULT_RECONCILE_INTERVAL
 
     def find_by_public_key(self, public_key: str) -> BucketConfig | None:
         """Look up a bucket by its public key (aws_access_key_id)."""
@@ -109,6 +111,11 @@ def load_config(path: str) -> AppConfig:
         log.error("search_extract_metadata must be a boolean and requires search_enabled")
         sys.exit(1)
 
+    reconcile_interval = _parse_ttl(raw.get("reconcile_interval", _DEFAULT_RECONCILE_INTERVAL))
+    if reconcile_interval <= 0:
+        log.error("reconcile_interval must be greater than zero")
+        sys.exit(1)
+
     buckets: dict[str, BucketConfig] = {}
     for name, cfg in raw.get("buckets", {}).items():
         if "/" in name or ".." in name or not name:
@@ -147,4 +154,5 @@ def load_config(path: str) -> AppConfig:
         buckets=buckets,
         search_enabled=search_enabled,
         search_extract_metadata=search_extract_metadata,
+        reconcile_interval=reconcile_interval,
     )

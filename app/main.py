@@ -14,7 +14,7 @@ from db import init_db
 from embedded_metadata import scan_embedded_metadata
 from lock import LockManager
 from logger import get_logger, new_request_id
-from scheduler import cleanup_loop
+from scheduler import cleanup_loop, reconcile_storage_loop
 from storage import ensure_bucket_dir
 
 log = get_logger(__name__)
@@ -69,7 +69,10 @@ async def _app_lifespan(app: FastAPI):
         mcp_server.init(cfg, conn, locks)
         log.info("MCP server mounted", extra={"path": f"{cfg.path_prefix}/mcp"})
 
-    tasks = [asyncio.create_task(cleanup_loop(cfg, conn))]
+    tasks = [
+        asyncio.create_task(cleanup_loop(cfg, conn)),
+        asyncio.create_task(reconcile_storage_loop(cfg, conn)),
+    ]
     if cfg.search_extract_metadata:
         tasks.append(asyncio.create_task(scan_embedded_metadata(cfg, conn, locks)))
 
@@ -141,10 +144,11 @@ class PathPrefixMiddleware(BaseHTTPMiddleware):
 
         if path.startswith(prefix + "/"):
             request.scope["_original_path"] = path
-            request.scope["path"] = path[len(prefix):]
+            request.scope["path"] = path[len(prefix) :]
             return await call_next(request)
 
         from starlette.responses import Response as StarletteResponse
+
         return StarletteResponse(status_code=404)
 
 

@@ -51,6 +51,11 @@ test_mcp_object_search() {
             found = await client.call_tool('search_objects', {**query, 'auth_key': 'priv-key'})
             assert found.data['ok']
             assert [obj['key'] for obj in found.data['objects']] == [target['key']]
+            filtered = await client.call_tool('search_objects', {
+                **query, 'auth_key': 'priv-key',
+                'options': {**query['options'], 'max_duration_seconds': 2},
+            })
+            assert filtered.data['ok'] and not filtered.data['objects']
         finally:
             await client.call_tool('delete_object', target)
     ") || { echo "  FAIL: MCP search: $out"; return 1; }

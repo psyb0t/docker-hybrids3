@@ -1,6 +1,6 @@
 ---
 title: "Storage, expiry and locking"
-description: "How hybrids3 stores objects: atomic writes, MIME type detection, TTL expiry, the cleanup loop for orphan files, and the per-object read-write locks."
+description: "How hybrids3 stores objects, watches bucket directories, expires objects, and locks reads and writes."
 ---
 
 # Storage, expiry and locking
@@ -42,12 +42,13 @@ Changing a bucket's `ttl` affects objects written after the restart. Objects alr
 
 ## Cleanup loop
 
-A background task wakes up every `cleanup_interval` (60 seconds by default) and does two things:
+A background task wakes up every `cleanup_interval` (60 seconds by default) and deletes expired objects from disk and the catalog.
 
-1. Deletes every object whose `expires_at` has passed, file and metadata row.
-2. Walks each configured bucket directory and deletes files that have no metadata row. Those are files left behind by an upload that crashed between the rename and the metadata write, or files put there by hand. Temporary upload files, any name containing `.tmp.`, are skipped, which also means a temporary file left by a container that died mid-upload stays until you delete it.
+## Filesystem changes
 
-Each deletion is logged with the bucket and key. An error in one run is logged and the loop carries on. Do not drop files into a bucket directory by hand: the next run deletes them.
+HybridS3 watches configured bucket directories for files added, replaced or deleted directly on disk. Added and replaced files get a content type, size and checksum, and the bucket's TTL starts when HybridS3 catalogs the file. If search is enabled, those objects appear in search and are queued for any enabled metadata extraction. When a file disappears, its catalog record and search entries are removed.
+
+The watcher checks the affected paths. A background thread scans all configured buckets at startup and once per `reconcile_interval` (one hour by default) to catch missed events. An unavailable bucket directory is skipped. Symbolic links and names containing `.tmp.` are skipped. To copy a large file into a bucket, give it a temporary name containing `.tmp.` and rename it to its final name once the copy is complete. Public buckets expose files after cataloging them.
 
 ## Locking
 

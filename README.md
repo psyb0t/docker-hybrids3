@@ -98,7 +98,9 @@ There is also an agent skill and plugin for Claude Code, Codex and OpenClaw; see
 
 Set `search_enabled: true` to search existing and new objects by path, MIME type, extension and custom JSON metadata over [HTTP](https://psyb0t.github.io/docker-hybrids3/http-api/#searching-objects) or [MCP](https://psyb0t.github.io/docker-hybrids3/mcp/#search_objects).
 
-Set `search_extract_metadata: true` as well to index embedded tags, including MP3 titles, image metadata and DOCX or PDF properties.
+Set `search_extract_metadata: true` as well to index embedded tags and filter audio or video by duration.
+
+HybridS3 catalogs files copied into a configured bucket directory and removes entries when those files disappear. See [Filesystem changes](https://psyb0t.github.io/docker-hybrids3/storage/#filesystem-changes).
 
 ## Documentation
 

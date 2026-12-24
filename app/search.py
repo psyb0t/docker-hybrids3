@@ -38,6 +38,8 @@ class SearchRequest(BaseModel):
     embedded_metadata_filters: dict[str, Any] = Field(
         default_factory=dict, max_length=MAX_METADATA_FILTERS
     )
+    min_duration_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    max_duration_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     limit: int = Field(default=DEFAULT_SEARCH_LIMIT, ge=1, le=MAX_SEARCH_LIMIT)
     offset: int = Field(default=0, ge=0, le=MAX_SEARCH_OFFSET)
 
@@ -168,6 +170,12 @@ def update_metadata(
 
 
 def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest) -> dict[str, Any]:
+    if (
+        request.min_duration_seconds is not None
+        and request.max_duration_seconds is not None
+        and request.min_duration_seconds > request.max_duration_seconds
+    ):
+        raise InvalidSearchValue("Minimum duration must be at most the maximum duration")
     words = _WORD.findall(request.query)
     if len(words) > _MAX_QUERY_TERMS or (request.query.strip() and not words):
         raise InvalidSearchValue("Search requires between 1 and 32 words, or an empty query")
@@ -186,7 +194,7 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
             WHERE :match IS NULL AND bucket = :bucket
         )
         SELECT o.key, o.content_type, o.size, o.etag, o.uploaded_at, o.expires_at,
-               o.search_metadata, o.embedded_metadata,
+               o.search_metadata, o.embedded_metadata, o.file_properties,
                object_file_type(o.content_type) AS file_type,
                object_extension(o.key) AS extension
         FROM matches JOIN objects AS o ON o.bucket = :bucket AND o.key = matches.key
@@ -196,6 +204,10 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
           AND (:content_type = '' OR object_mime_type(o.content_type) = :content_type)
           AND (:file_type = '' OR object_file_type(o.content_type) = :file_type)
           AND (:extension = '' OR object_extension(o.key) = :extension)
+          AND (:min_duration IS NULL
+               OR json_extract(o.file_properties, '$.duration_seconds') >= :min_duration)
+          AND (:max_duration IS NULL
+               OR json_extract(o.file_properties, '$.duration_seconds') <= :max_duration)
           AND NOT EXISTS (
               SELECT 1 FROM json_each(:filters) AS wanted
               WHERE NOT EXISTS (
@@ -223,6 +235,8 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
             "content_type": _mime_type(request.content_type),
             "file_type": request.file_type.lower(),
             "extension": request.extension.removeprefix(".").lower(),
+            "min_duration": request.min_duration_seconds,
+            "max_duration": request.max_duration_seconds,
             "filters": _metadata_json(request.metadata_filters),
             "embedded_filters": _metadata_json(request.embedded_metadata_filters),
             "limit": request.limit + 1,
@@ -234,6 +248,7 @@ def search_objects(conn: sqlite3.Connection, bucket: str, request: SearchRequest
         obj = dict(row)
         obj["metadata"] = json.loads(obj.pop("search_metadata"))
         obj["embedded_metadata"] = json.loads(obj["embedded_metadata"] or "{}")
+        obj["file_properties"] = json.loads(obj["file_properties"] or "{}")
         objects.append(obj)
 
     next_offset = request.offset + request.limit

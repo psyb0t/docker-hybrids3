@@ -15,6 +15,7 @@ The annotated example is [`config.example.yaml`](https://github.com/psyb0t/docke
 master_key: "change-me-to-something-secret"
 master_public_key: "master"
 cleanup_interval: 1m
+reconcile_interval: 1h
 search_enabled: false
 search_extract_metadata: false
 lock_acquire_timeout: 30
@@ -46,9 +47,10 @@ Replace every key before you expose the server. The example keys are public.
 | --- | --- | --- |
 | `master_key` | `""` | Secret that works on every bucket for every operation and is the only key that lists all buckets. Empty disables the master key. See [Keys and access](keys-and-access.md#master-key) |
 | `master_public_key` | `"master"` | Non-secret `aws_access_key_id` that pairs with `master_key` for S3 clients |
-| `cleanup_interval` | `60` | Time between runs of the cleanup loop that deletes expired objects and orphan files. A [duration](#durations) or a number of seconds. Use a value above zero |
+| `cleanup_interval` | `60` | Time between checks for expired objects. A [duration](#durations) or a number of seconds above zero |
+| `reconcile_interval` | `3600` | Time between full bucket scans for changes missed by the filesystem watcher. A [duration](#durations) or a number of seconds above zero |
 | `search_enabled` | `false` | Enable SQLite FTS5 object search and metadata writes. Set to the YAML boolean `true` and restart. The first enabled startup builds the index from the existing object catalog |
-| `search_extract_metadata` | `false` | Read supported embedded file tags in the background. Requires `search_enabled: true`. The worker processes existing files and new uploads |
+| `search_extract_metadata` | `false` | Read embedded tags and file properties in the background. Requires `search_enabled: true`. The worker processes existing and new catalog entries |
 | `lock_acquire_timeout` | `30` | Seconds a request waits for the lock on one object before it gets `503`. Decimals allowed |
 | `lock_hold_timeout` | `300` | Seconds a request may hold the lock on one object. When it runs out, the lock is released and the request gets `503`. Raise it if large uploads over slow links take longer |
 | `lock_max_waiters` | `100` | Requests that may wait for the same object at once. The next one gets `503` immediately |
@@ -77,7 +79,7 @@ Unknown settings are ignored without a warning, so check the spelling of anythin
 
 ## Durations
 
-`ttl` and `cleanup_interval` accept a number of seconds (`86400`) or a duration string parsed by [pytimeparse2](https://pypi.org/project/pytimeparse2/): `30s`, `5m`, `1h`, `1h30m12s`, `1d`, `2d12h`. `0` means never for `ttl`.
+`ttl`, `cleanup_interval` and `reconcile_interval` accept a number of seconds (`86400`) or a duration string such as `30s`, `5m`, `1h`, `1h30m12s`, `1d` or `2d12h`. `0` means never for `ttl`.
 
 ## Sizes
 

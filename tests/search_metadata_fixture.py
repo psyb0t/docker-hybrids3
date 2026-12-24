@@ -154,11 +154,24 @@ def run():
 
         [image] = wait_for_search("photographic sprocket")
         assert image["embedded_metadata"]["IFD0:ImageDescription"] == "Photographic sprocket"
+        assert image["file_properties"] == {"width_px": 1, "height_px": 1}
+        [sound] = search({"min_duration_seconds": 0.002, "max_duration_seconds": 0.002})
+        assert sound["key"] == f"{PREFIX}impact.wav"
+        assert sound["file_properties"] == {
+            "duration_seconds": 0.002,
+            "sample_rate_hz": 8000,
+            "channels": 1,
+            "bits_per_sample": 16,
+        }
+        [track] = search({"extension": "mp3", "min_duration_seconds": 0.01})
+        assert track["file_properties"]["sample_rate_hz"] == 44100
+        assert search({"extension": "png", "max_duration_seconds": 10}) == []
         make_request(
             "PUT", f"{BUCKET}/{PREFIX}track.mp3", headers=WRITE_HEADERS, body=b"replacement data"
         )
         assert search({"query": "Orchestratable"}) == []
         assert len(search({"extension": "mp3"})) == 1
+        assert search({"extension": "mp3", "min_duration_seconds": 0}) == []
     finally:
         for key, _, _ in cases:
             make_request("DELETE", f"{BUCKET}/{PREFIX}{key}", headers=WRITE_HEADERS)

@@ -1,4 +1,6 @@
 import hashlib
+import os
+import stat
 from pathlib import Path
 
 
@@ -44,19 +46,38 @@ def read_file(data_dir: str, bucket: str, key: str) -> Path | None:
     return path
 
 
-def list_bucket_files(data_dir: str, bucket: str) -> list[str]:
+def object_file_missing(data_dir: str, bucket: str, key: str) -> bool:
+    try:
+        return not stat.S_ISREG(_safe_path(data_dir, bucket, key).stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+
+
+def list_bucket_files(data_dir: str, bucket: str, scope: str = "") -> list[str]:
     """Return all object keys present on disk for a bucket (no tmp files)."""
     bucket_root = Path(data_dir).resolve() / bucket
-    if not bucket_root.is_dir():
+    root = bucket_root / scope
+    if _safe_path(data_dir, bucket, scope) != root:
         return []
-    keys = []
-    for path in bucket_root.rglob("*"):
-        if not path.is_file():
-            continue
-        if ".tmp." in path.name:
-            continue
-        keys.append(str(path.relative_to(bucket_root)))
-    return keys
+    paths = root.rglob("*") if root.is_dir() else (root,)
+    return [
+        path.relative_to(bucket_root).as_posix()
+        for path in paths
+        if ".tmp." not in path.name and not path.is_symlink() and path.is_file()
+    ]
+
+
+def object_file_version(path: Path) -> tuple[int, int, int, int, int]:
+    info = path.stat(follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode):
+        raise FileNotFoundError(os.fspath(path))
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def inspect_object_file(path: Path) -> tuple[int, str, bytes]:
+    size, etag = finalize_file(path)
+    with path.open("rb") as file:
+        return size, etag, file.read(8192)
 
 
 def delete_file(data_dir: str, bucket: str, key: str) -> bool:

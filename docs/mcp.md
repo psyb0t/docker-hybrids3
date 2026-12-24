@@ -128,7 +128,8 @@ Returns `ok`, `bucket`, `count`, `objects` and `next_offset`.
   "options": {
     "query": "metal impact",
     "prefix": "audio/sfx/",
-    "file_type": "audio"
+    "file_type": "audio",
+    "max_duration_seconds": 2
   }
 }
 ```

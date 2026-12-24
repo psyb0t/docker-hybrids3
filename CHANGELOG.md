@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v0.5.0], 2026-12-24
+
+- Catalog files copied directly into configured bucket directories. Earlier versions deleted files missing from the catalog. HybridS3 now watches for additions, replacements and deletions, and scans at startup and every `reconcile_interval` (one hour by default) to catch missed events. Files copied into a public bucket become public.
+- Extract numeric file properties for existing and new objects. Search can filter by audio or video duration in seconds.
+
 ## [v0.4.0], 2026-12-24
 
 - Added opt-in SQLite FTS5 object search over HTTP and MCP, with path, MIME type, extension and custom JSON metadata filters. Enabling it indexes the existing object catalog and updates the index on writes and deletes.

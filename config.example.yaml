@@ -10,13 +10,15 @@ master_key: "change-me-to-something-secret"
 # Safe to share — it grants nothing without the master_key.
 master_public_key: "master"
 
-# How often the background loop runs to delete expired objects and orphan files.
+# How often the background loop deletes expired objects.
 # Accepts human-readable durations: 30s, 5m, 1h, or raw seconds: 60
 cleanup_interval: 1m
+# How often to scan all bucket directories for missed filesystem events.
+reconcile_interval: 1h
 
 # Index existing and new object keys, MIME types and custom JSON metadata with SQLite FTS5.
 search_enabled: false
-# Read tags from stored files in the background. Extracted tags follow bucket read access.
+# Read embedded tags and file properties in the background. Results follow bucket read access.
 search_extract_metadata: false
 
 # How long a request may wait to acquire a lock on an object before giving up with 503.

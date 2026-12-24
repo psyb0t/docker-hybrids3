@@ -136,6 +136,7 @@ setup() {
 master_key: "test-master-key"
 master_public_key: "test-master-pub"
 cleanup_interval: 3
+reconcile_interval: 1h
 search_enabled: true
 search_extract_metadata: true
 

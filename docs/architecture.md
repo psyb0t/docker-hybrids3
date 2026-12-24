@@ -24,7 +24,7 @@ All code is in [`app/`](https://github.com/psyb0t/docker-hybrids3/tree/main/app)
 | `db.py` | The SQLite `objects` table |
 | `search.py` | Search validation, custom metadata and the optional full-text index |
 | `embedded_metadata.py` | Optional background reader for embedded file tags |
-| `scheduler.py` | The cleanup loop for expired objects and orphan files |
+| `scheduler.py` | Expiry, the filesystem watcher and bucket reconciliation |
 | `mimetype.py` | libmagic detection with an extension fallback |
 | `s3xml.py` | S3 XML response documents |
 | `logger.py` | JSON log lines with the request ID |

@@ -143,6 +143,8 @@ curl http://localhost:8080/search/uploads \
 | `extension` | `""` | Final filename extension with an optional leading dot. MIME and extension filters ignore case |
 | `metadata_filters` | `{}` | Up to 16 exact top-level field values. JSON types matter and array order matters |
 | `embedded_metadata_filters` | `{}` | Up to 16 exact embedded tag values. Use the qualified tag names returned in `embedded_metadata`, such as `PDF:Title` |
+| `min_duration_seconds` | omitted | Inclusive minimum duration in seconds. Use a finite, nonnegative number |
+| `max_duration_seconds` | omitted | Inclusive maximum duration in seconds. Use a finite, nonnegative number |
 | `limit` | `20` | Page size from 1 to 50 |
 | `offset` | `0` | Starting position from 0 to 10,000 |
 
@@ -164,6 +166,8 @@ Public bucket metadata is visible to anyone who can reach the endpoint. Keep cre
 ### Reading embedded file tags
 
 Set `search_extract_metadata: true` alongside `search_enabled: true` and restart. The server reads embedded tags in the background from existing files and new uploads. Supported examples include ID3 tags on MP3s, BWF metadata on WAVs, PNG text, EXIF/IPTC/XMP in images, PDF metadata and Office file properties in DOCX. Results return those tags in `embedded_metadata`. The `metadata` field still holds your own JSON.
+
+The same reader returns `file_properties` with the numeric fields it can determine: `duration_seconds`, `sample_rate_hz`, `channels`, `bits_per_sample`, `width_px`, `height_px` and `page_count`. PCM WAV duration comes from the audio sample count. Formats such as MP3 may have an estimated duration. A duration filter matches only files with a known duration. When both bounds are present, the minimum must be less than or equal to the maximum.
 
 Files remain searchable by path and MIME type while they wait for extraction. Unsupported, encrypted or unreadable files may have no embedded tags. The reader indexes metadata fields instead of page text, images or audio contents. It omits generated filesystem details and caps saved tags at 16 KiB per object. An overwrite clears tags from the previous file and queues the new one.
 

@@ -22,6 +22,7 @@ def init_db(
             expires_at TEXT,
             search_metadata TEXT NOT NULL DEFAULT '{}',
             embedded_metadata TEXT,
+            file_properties TEXT,
             PRIMARY KEY (bucket, key)
         )
     """)
@@ -31,10 +32,13 @@ def init_db(
         conn.execute("ALTER TABLE objects ADD COLUMN search_metadata TEXT NOT NULL DEFAULT '{}'")
     if "embedded_metadata" not in column_names:
         conn.execute("ALTER TABLE objects ADD COLUMN embedded_metadata TEXT")
+    if "file_properties" not in column_names:
+        conn.execute("ALTER TABLE objects ADD COLUMN file_properties TEXT")
+        conn.execute("DROP INDEX IF EXISTS objects_metadata_pending")
     if extract_metadata:
         conn.execute("""
             CREATE INDEX IF NOT EXISTS objects_metadata_pending
-            ON objects(bucket, key) WHERE embedded_metadata IS NULL
+            ON objects(bucket, key) WHERE file_properties IS NULL
         """)
     else:
         conn.execute("DROP INDEX IF EXISTS objects_metadata_pending")
@@ -69,7 +73,8 @@ def upsert_object(
                    uploaded_at = excluded.uploaded_at,
                    expires_at = excluded.expires_at,
                    search_metadata = excluded.search_metadata,
-                   embedded_metadata = excluded.embedded_metadata""",
+                   embedded_metadata = excluded.embedded_metadata,
+                   file_properties = excluded.file_properties""",
             (bucket, key, content_type, size, etag, now_iso, expires_at),
         )
 
@@ -88,6 +93,13 @@ def get_object_meta(conn: sqlite3.Connection, bucket: str, key: str) -> dict | N
 def delete_object_meta(conn: sqlite3.Connection, bucket: str, key: str) -> None:
     with conn:
         conn.execute("DELETE FROM objects WHERE bucket=? AND key=?", (bucket, key))
+
+
+def delete_bucket_object_metadata(conn: sqlite3.Connection, bucket: str, keys: list[str]) -> None:
+    with conn:
+        conn.executemany(
+            "DELETE FROM objects WHERE bucket=? AND key=?", ((bucket, key) for key in keys)
+        )
 
 
 def list_objects_meta(
@@ -114,8 +126,15 @@ def list_objects_meta(
     return [dict(r) for r in rows]
 
 
-def get_all_keys(conn: sqlite3.Connection, bucket: str) -> set[str]:
-    rows = conn.execute("SELECT key FROM objects WHERE bucket=?", (bucket,)).fetchall()
+def get_all_keys(conn: sqlite3.Connection, bucket: str, scope: str = "") -> set[str]:
+    if scope:
+        # The descendants occupy the key range from "/" up to the next ASCII character.
+        rows = conn.execute(
+            "SELECT key FROM objects WHERE bucket=? AND " "(key=? OR (key>=? AND key<?))",
+            (bucket, scope, f"{scope}/", f"{scope}0"),
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT key FROM objects WHERE bucket=?", (bucket,)).fetchall()
     return {r["key"] for r in rows}
 
 

@@ -31,7 +31,7 @@ hybrids3 writes one JSON object per line to stdout, from [`app/logger.py`](https
 | `level` | `INFO`, `WARNING` or `ERROR` |
 | `src` | `module:function:line` that logged it |
 | `rid` | Request ID, matching the `X-Request-Id` header. Missing on lines outside a request, such as startup and cleanup |
-| `msg` | What happened, such as `PUT`, `DELETE`, `MCP PUT`, `presign`, `expired`, `orphan deleted` or `error response` |
+| `msg` | What happened, such as `PUT`, `DELETE`, `MCP PUT`, `presign`, `expired`, `storage reconciled` or `error response` |
 | `error` | Exception message, on lines that log one. There is no traceback |
 | others | Context: `bucket`, `key`, `size`, `content_type`, `status`, `code`, `detail`, `count` and so on |
 
@@ -52,7 +52,7 @@ hybrids3 checks `config.yaml` before it serves anything. On a problem it logs on
 | `Invalid bucket name '<name>': must not contain '/' or '..'` | A bucket name has a slash, two dots or is empty | Rename the bucket |
 | `Bucket '<name>' has no key configured` | A bucket has no `key` or an empty one | Add a `key` |
 | `No buckets configured` | `buckets` is missing or empty | Define at least one bucket |
-| `Invalid TTL value: <value>` | `ttl` or `cleanup_interval` is not a [duration](configuration.md#durations) | Use a form such as `30s`, `1h` or `2d12h`, or a number of seconds |
+| `Invalid TTL value: <value>` | A setting such as `ttl`, `cleanup_interval` or `reconcile_interval` has an invalid [duration](configuration.md#durations) | Use a form such as `30s`, `1h` or `2d12h`, or a number of seconds |
 | `Invalid size value: <value>` | `max_file_size` does not look like a number and a unit | Use a form such as `50MB` or a number of bytes |
 | `Unknown size unit '<unit>' in: <value> (use B, KB, MB, GB, TB)` | The unit is not one of those five | Use one of the listed units |
 
@@ -113,4 +113,4 @@ A raw JSON-RPC call has to start a session with `initialize` first. See [Calling
 
 ### Objects disappear
 
-Either the bucket has a `ttl`, or files were copied into a bucket directory by hand and the cleanup loop removed them as orphans. See [Cleanup loop](storage.md#cleanup-loop).
+Check the bucket's `ttl` and whether the file was removed directly from disk. For a recently copied file, check that it has its final name and that the bucket directory is readable. See [Filesystem changes](storage.md#filesystem-changes).

@@ -54,7 +54,7 @@ curl http://localhost:8080/uploads/hello.txt
 | [S3 API](s3-api.md) | Signature V4, boto3 and aws-cli setup, and which S3 operations work |
 | [MCP server](mcp.md) | Connecting a client, the two auth layers and the seven tools |
 | [Presigned URLs](presigned-urls.md) | Handing out time-limited GET and PUT links for one object |
-| [Storage, expiry and locking](storage.md) | MIME detection, TTL expiry, orphan cleanup and per-object locks |
+| [Storage, expiry and locking](storage.md) | MIME detection, expiry, filesystem changes and per-object locks |
 | [Behind a reverse proxy](reverse-proxy.md) | Serving under a path prefix with nginx without breaking signatures |
 | [Agent integrations](agent-integrations.md) | The skill and plugins for Claude Code, Codex and OpenClaw |
 | [Security](security.md) | What is protected, what is not, and what to set before exposing it |

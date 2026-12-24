@@ -1,6 +1,6 @@
 [project]
 name = "hybrids3"
-version = "0.1.0"
+version = "0.5.0"
 description = "Lightweight object storage that speaks S3, plain HTTP, and MCP."
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -10,6 +10,7 @@ dependencies = [
     "pytimeparse2==1.7.1",
     "fastmcp==3.2.3",
     "python-magic==0.4.27",
+    "watchfiles==1.2.0",
 ]
 
 [dependency-groups]
@@ -30,7 +31,7 @@ dev = [
 # only via scripts/bump_exclude_newer.sh on every dep mutation
 # (pkg-add / pkg-remove / pkg-update / pkg-upgrade). Manual bump only —
 # the rule is "fixed date, not always-N-days-ago".
-exclude-newer = "2026-06-01T00:00:00Z"
+exclude-newer = "2026-12-21T00:00:00Z"
 
 [tool.black]
 line-length = 100

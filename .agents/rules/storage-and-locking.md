@@ -4,7 +4,7 @@ Applies to `app/storage.py`, `app/db.py`, `app/lock.py`, `app/scheduler.py`, `ap
 
 - Every disk path for an object goes through `storage._safe_path`. It resolves the path and rejects anything outside `/data/<bucket>` with `ValueError`, which handlers turn into `400 InvalidKey` or `{"error": "Invalid object key"}`.
 - Writes are atomic: write `<dest>.tmp.<8 hex>`, rename onto `dest`, then hash and `upsert_object`. If the metadata write fails, delete the file. HTTP uploads stream the body and stop at `max_file_size` with `413 EntityTooLarge`; MCP uploads check the decoded size before writing.
-- `list_bucket_files` skips names containing `.tmp.`, so orphan cleanup never deletes an upload in progress. A change to the temporary name changes that filter too.
+- The filesystem watcher and bucket scan skip names containing `.tmp.`, so reconciliation does not catalog an upload in progress. Keep both filters in step with the temporary name.
 - Deleting a file prunes empty parent directories up to the bucket root. Deleting a missing object is not an error (`204` over HTTP, `ok` over MCP).
 - Every object operation takes the per-key lock from `LockManager`: `read` for GET, HEAD and MCP downloads, `write` for PUT, DELETE and MCP uploads and deletes. Catch `LockTimeout`, `LockHoldTimeout` and `LockOverloaded` and answer `503` (HTTP) or an `error` dict (MCP). `object_info` and listings read SQLite without the lock.
 - `LockManager` drops idle per-key locks after release. Keep `_drop_if_idle` in the `finally` blocks, or the lock table grows with every key ever touched.

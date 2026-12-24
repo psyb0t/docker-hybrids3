@@ -21,11 +21,11 @@ All application code is in `app/`, flat modules imported by bare name (`from con
 - `sigv4.py`: SigV4 parsing, verification and presigned URL generation. Verification uses `_effective_path`, the path the client signed, including `path_prefix`.
 - `mcp_server.py` defines the FastMCP tools. Each tool takes an `auth_key` and repeats the HTTP auth rules. `mask_error_details=True` hides exceptions.
 - `search.py` manages the optional SQLite search index, shared HTTP and MCP request validation, and custom metadata.
-- `embedded_metadata.py` reads tags with ExifTool when extraction is enabled and saves them only if the object version still matches.
+- `embedded_metadata.py` reads tags and numeric file properties when extraction is enabled and saves them only if the object version still matches.
 - `lock.py`: `LockManager`, an async read-write lock per `(bucket, key)` with acquire timeout, hold timeout and a waiter cap. Raises `LockTimeout`, `LockHoldTimeout` or `LockOverloaded`, which callers turn into `503`.
-- `storage.py`: `_safe_path` (resolve plus `relative_to` against the bucket root), writes, reads, deletes with empty parent pruning, and the on-disk listing used by orphan cleanup.
+- `storage.py`: `_safe_path` (resolve plus `relative_to` against the bucket root), writes, reads, deletes with empty parent pruning, and filesystem inspection.
 - `db.py`: the `objects` table (`bucket`, `key`, `content_type`, `size`, `etag`, `uploaded_at`, `expires_at`), WAL mode, escaped `LIKE` prefix queries.
-- `scheduler.py`: `cleanup_loop` sleeps `cleanup_interval`, then deletes expired objects and files that have no metadata row.
+- `scheduler.py`: expiry runs every `cleanup_interval`. The filesystem watcher reconciles changed paths and runs a full bucket scan at startup and every `reconcile_interval`.
 - `mimetype.py`: libmagic on the first 8 KB, extension fallback when libmagic says `text/plain` or `application/octet-stream`.
 - `s3xml.py`: S3 XML for bucket lists, object lists, bucket location and errors.
 - `logger.py`: one JSON object per line on stdout with a per-request `rid` from a context variable.
@@ -91,8 +91,8 @@ Run one integration test with `TEST_PYTHON_IMAGE=psyb0t/hybrids3-dev:latest ./te
 - The HTTP routes and the MCP tools implement the same auth rules separately (`routes._check_read_auth`/`_check_write_auth` and the checks at the top of each tool). Change both together.
 - Unauthorized bucket access answers `404 NoSuchBucket`, not `401` or `403`. Keep that, so callers cannot tell a hidden bucket from a missing one.
 - SigV4 verification must use `_effective_path`, never `request.url.path`, or every request behind `path_prefix` fails.
-- Temporary upload files are named `<dest>.tmp.<hex>` and orphan cleanup skips any file whose name contains `.tmp.`. Keep the two in step.
-- `_run_cleanup` and the write paths have no `await` between the rename and `upsert_object`, so the cleanup loop cannot delete a file between those two steps. Do not add one there.
+- Temporary upload files are named `<dest>.tmp.<hex>` and filesystem reconciliation skips names containing `.tmp.`. Keep the two in step.
+- API writes publish the file and catalog row without yielding between the rename and `upsert_object`. Reconciliation verifies the file and catalog entry again after hashing in its worker thread.
 - `make test` builds its own `psyb0t/hybrids3:latest-test` image and binds nothing to host ports; tests reach containers by bridge IP. The Python helpers reach them from a second container on the same bridge.
 
 ## Rules
